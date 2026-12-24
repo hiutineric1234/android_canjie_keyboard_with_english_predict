@@ -143,28 +143,10 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         return rows
     }
 
-    override fun queryEnglishFuzzyCandidates(
-        firstChar: String,
-        minLen: Int,
-        maxLen: Int,
-        limit: Int,
-    ): List<EnglishRow> {
-        val sql = """
-            SELECT key, word, freq FROM english
-            WHERE length(key) BETWEEN ? AND ? AND substr(key, 1, 1) = ?
-            ORDER BY freq DESC
-            LIMIT ?
-        """.trimIndent()
-        val rows = ArrayList<EnglishRow>()
-        requireDb().rawQuery(
-            sql,
-            arrayOf(minLen.toString(), maxLen.toString(), firstChar, limit.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                rows.add(EnglishRow(c.getString(0), c.getString(1), c.getInt(2)))
-            }
+    override fun loadEnglishVocabulary(): List<EnglishRow> = buildList {
+        requireDb().rawQuery("SELECT key, word, freq FROM english", null).use { c ->
+            while (c.moveToNext()) add(EnglishRow(c.getString(0), c.getString(1), c.getInt(2)))
         }
-        return rows
     }
 
     override fun queryEnZhExact(term: String, limit: Int): List<EnZhRow> {
@@ -243,6 +225,6 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         private const val DB_NAME = "ime_dict.db"
         private const val PREFS_NAME = "ime_dict_meta"
         private const val KEY_DB_VERSION = "asset_version"
-        private const val DB_ASSET_VERSION = 4
+        private const val DB_ASSET_VERSION = 5
     }
 }

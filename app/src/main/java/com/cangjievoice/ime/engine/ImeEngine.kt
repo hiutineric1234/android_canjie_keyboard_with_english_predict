@@ -106,7 +106,7 @@ class ImeEngine(
             InputMode.CANGJIE_3 -> fetchCangjiePool(lowered, alpha, hasWildcard, "cangjie3", options)
             InputMode.CANGJIE_5 -> fetchCangjiePool(lowered, alpha, hasWildcard, "cangjie5", options)
             InputMode.QUICK -> fetchQuickPool(lowered, alpha, hasWildcard, options)
-            InputMode.ENGLISH -> fetchEnglishPool(alpha)
+            InputMode.ENGLISH -> fetchEnglishPool(alpha, beforeCursorText)
         }
 
         val ctx = RecommendationContext(
@@ -222,31 +222,23 @@ class ImeEngine(
         )
     }
 
-    private fun fetchEnglishPool(alpha: String): RawLookupPool {
-        val enExact = dataSource.queryEnglishExact(alpha, 4)
-        val enPrefix = dataSource.queryEnglishPrefix(alpha, 20)
+    private val english by lazy { EnglishPredictor(dataSource) }
 
-        val needFuzzy = (enExact.size + enPrefix.size) < 6 && alpha.length >= 2
-        val fuzzyPool = if (needFuzzy) {
-            val firstChars = linkedSetOf(alpha[0].toString())
-            if (alpha[1] != alpha[0]) {
-                firstChars.add(alpha[1].toString())
-            }
-            val minLen = (alpha.length - 1).coerceAtLeast(2)
-            val maxLen = alpha.length + 1
-            val rows = ArrayList<EnglishRow>()
-            for (fc in firstChars) {
-                rows.addAll(dataSource.queryEnglishFuzzyCandidates(fc, minLen, maxLen, 250))
-            }
-            rows
-        } else {
-            emptyList()
+    fun predictEnglish(context: String, limit: Int = 8): List<Candidate> =
+        english.next(context).take(limit.coerceAtLeast(0)).map {
+            Candidate(it, CandidateType.ENGLISH_WORD, appendSpace = true)
         }
 
+    private fun fetchEnglishPool(alpha: String, before: String): RawLookupPool {
+        val exact = dataSource.queryEnglishExact(alpha, 4)
+        val prefix = dataSource.queryEnglishPrefix(alpha, 20)
+        val contextual = english.next(before)
         return RawLookupPool(
-            englishExact = enExact,
-            englishPrefix = enPrefix,
-            englishFuzzy = fuzzyPool,
+            englishExact = exact,
+            englishPrefix = prefix,
+            englishContext = contextual,
+            englishFuzzy = if (exact.isEmpty() || exact.maxOf { it.freq } < 5000)
+                english.corrections(alpha, contextual) else english.swaps(alpha),
         )
     }
 }

@@ -64,6 +64,7 @@ import com.cangjievoice.ime.engine.ImeEngine
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.engine.QueryOptions
 import com.cangjievoice.ime.engine.PREDICTION_CONTEXT
+import com.cangjievoice.ime.engine.ENGLISH_CONTEXT
 import com.cangjievoice.ime.handwriting.HandwritingCanvasView
 import com.cangjievoice.ime.handwriting.HandwritingRecognizer
 import com.cangjievoice.ime.prefs.EnabledModesHelper
@@ -183,6 +184,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var lastSpaceTapMs: Long = 0L
 
     private val composingBuffer = StringBuilder()
+    private var englishContext = ""
     private var currentCandidates: List<Candidate> = emptyList()
     private var hasSelection = false
     private var currentCalcMatch: CalcMatch? = null
@@ -685,6 +687,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun resetEditorTools() {
+        englishContext = ""
         mainHandler.removeCallbacksAndMessages(null)
         clipboardTracker.stop()
         if (::btnMaskedClip.isInitialized) {
@@ -860,6 +863,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         // Password characters go straight to the editor, never through the candidate pipeline.
         val direct = passwordField || (privateField && !currentMode.isChinese)
+        if (!direct && currentMode == InputMode.ENGLISH && composingBuffer.isEmpty()) {
+            englishContext = if (canSuggestEnglish() && !hasSelection)
+                currentInputConnection?.getTextBeforeCursor(ENGLISH_CONTEXT, 0)?.toString().orEmpty()
+            else ""
+        }
         if (direct) currentInputConnection?.commitText(ch.toString(), 1)
         else composingBuffer.append(ch)
         if (!currentMode.isChinese && shiftState == ShiftState.ON) {
@@ -920,6 +928,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (composingBuffer.isNotEmpty()) {
             composingBuffer.deleteCharAt(composingBuffer.lastIndex)
             if (composingBuffer.isEmpty()) {
+                englishContext = ""
                 currentCandidates = emptyList()
                 currentInputConnection?.setComposingText("", 1)
                 stripCandidateAdapter.submitList(emptyList())
@@ -976,7 +985,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
         lastSpaceTapMs = now
-        currentInputConnection?.commitText(" ", 1)
+        if (currentInputConnection?.commitText(" ", 1) == true && currentMode == InputMode.ENGLISH &&
+            currentPage == KeyboardPage.ALPHA) requestPredictions(" ")
         if (!privateField && !currentMode.isChinese && shiftState != ShiftState.LOCKED) {
             val prev = shiftState
             updateAutoCapitalization()
@@ -1143,6 +1153,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         val mode = currentMode
+        val before = if (mode == InputMode.ENGLISH) englishContext else ""
         // A fast space must never accept a result for an earlier code.
         currentCandidates = emptyList()
         stripCandidateAdapter.submitList(emptyList())
@@ -1163,11 +1174,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         queryJob?.cancel()
         queryJob = serviceScope.launch {
             val results = withContext(Dispatchers.IO) {
-                engine.query(rawInput = raw, mode = mode, options = options)
+                engine.query(rawInput = raw, mode = mode, options = options, beforeCursorText = before)
             }
-            if (composingBuffer.toString() != raw) return@launch
+            if (currentMode != mode || composingBuffer.toString() != raw) return@launch
             currentCandidates = results
             stripCandidateAdapter.submitList(results)
+            if (mode == InputMode.ENGLISH) {
+                rootView?.findViewById<RecyclerView>(R.id.rvCandidates)?.scrollToPosition(0)
+            }
             if (candidateGridOverlay.visibility == View.VISIBLE) {
                 gridCandidateAdapter.submitList(results)
             }
@@ -1191,7 +1205,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             return
         }
         clearComposing()
-        if (committed && currentMode.isChinese && candidate.type != CandidateType.ENGLISH_WORD) {
+        if (committed && ((currentMode.isChinese && candidate.type != CandidateType.ENGLISH_WORD) ||
+                (currentMode == InputMode.ENGLISH && candidate.appendSpace))) {
             requestPredictions(text)
         }
         if (!currentMode.isChinese) {
@@ -1200,7 +1215,21 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private fun canSuggestEnglish(): Boolean {
+        val type = currentEditorInfo?.inputType ?: return false
+        if (privateField || type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
+            type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_FILTER -> false
+            else -> true
+        }
+    }
+
     private fun requestPredictions(seed: String) {
+        val english = currentMode == InputMode.ENGLISH
+        if (!dbReady || hasSelection || (english && !canSuggestEnglish())) return
+        val windowSize = if (english) ENGLISH_CONTEXT else PREDICTION_CONTEXT
         val type = currentEditorInfo?.inputType ?: return
         if (privateField || type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
             type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return
@@ -1210,10 +1239,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         predictionJob?.cancel()
         predictionJob = serviceScope.launch {
             val results = withContext(Dispatchers.IO) {
-                val context = connection.getTextBeforeCursor(PREDICTION_CONTEXT, 0)?.toString() ?: seed
-                if (context.endsWith(seed.takeLast(PREDICTION_CONTEXT))) {
-                    engine.predictNext(context, simplified, limit = 12)
-                } else emptyList()
+                val context = connection.getTextBeforeCursor(windowSize, 0)?.toString() ?: seed
+                when {
+                    !context.endsWith(seed.takeLast(windowSize)) -> emptyList()
+                    english -> engine.predictEnglish(context, limit = 12)
+                    else -> engine.predictNext(context, simplified, limit = 12)
+                }
             }
             if (results.isEmpty()) {
                 dismissPredictions()
@@ -1221,7 +1252,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
             // Keep suggestions separate from composing candidates: space stays a space.
             showingPredictions = true
-            tvComposing.text = if (simplified) "联想" else "聯想"
+            tvComposing.text = if (english) "Next" else if (simplified) "联想" else "聯想"
             stripCandidateAdapter.submitList(results)
             rootView?.findViewById<RecyclerView>(R.id.rvCandidates)?.scrollToPosition(0)
             btnExpandCandidates.setImageResource(R.drawable.ic_close)
@@ -1380,8 +1411,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             commitCandidate(first)
         } else {
             val raw = composingBuffer.toString()
-            currentInputConnection?.commitText(if (currentMode.isChinese) raw else "$raw ", 1)
+            val text = if (currentMode.isChinese) raw else "$raw "
+            val committed = currentInputConnection?.commitText(text, 1) == true
             clearComposing()
+            if (committed && currentMode == InputMode.ENGLISH) {
+                lastSpaceTapMs = System.currentTimeMillis()
+                requestPredictions(text)
+            }
         }
     }
 
@@ -1394,6 +1430,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun clearComposing() {
+        englishContext = ""
         queryJob?.cancel()
         composingBuffer.setLength(0)
         tvComposing.text = ""
@@ -2552,6 +2589,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 autofillStrip.visibility = View.GONE
             }
             showingPredictions || composingBuffer.isNotEmpty() || (isHandwritingActive && currentCandidates.isNotEmpty()) -> {
+                // English already has a tappable original spelling in the candidate list.
+                tvComposing.visibility = if (!showingPredictions && !isHandwritingActive &&
+                    currentMode == InputMode.ENGLISH && composingBuffer.isNotEmpty()) View.GONE else View.VISIBLE
                 if (composingStrip.visibility != View.VISIBLE) {
                     idleStrip.visibility = View.GONE
                     composingStrip.visibility = View.VISIBLE

@@ -12,7 +12,7 @@ ASSETS = HERE.parent / "app/src/main/assets"
 RIME = "408663cda1ca1a48eeadef4ad41a1ecac1886ca1"
 HK = "39aeadf920e0b5ca93d0ad7792c59e740e7bdd65"
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
-VERSION = 4
+VERSION = 5
 
 
 def source(name, url, digest):
@@ -112,6 +112,25 @@ def build_predictions(conn):
         if len(forms) > 1:
             for form in forms:
                 scores["@" + form] = originals[form]
+
+    # English shares the index but uses a separate namespace and word boundaries.
+    vocabulary = {w.lower() for w, in conn.execute("SELECT word FROM english")}
+    for line in (HERE / "english_counts.tsv").read_text(encoding="utf8").splitlines():
+        prefix, choices = line.split("\t")
+        for pair in choices.split():
+            word, count = pair.split(":")
+            if word in vocabulary and (len(word) > 1 or word in ("i", "a")):
+                add("en:" + prefix, word, int(count))
+    seen.clear()
+    for line in (HERE / "english_chat.txt").read_text(encoding="utf8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        prefix, choices = line.split("|")
+        if prefix in seen or not 1 <= len(prefix.split()) <= 3:
+            raise ValueError(line)
+        seen.add(prefix)
+        for rank, word in enumerate(choices.split()):
+            add("en:" + prefix, word, 1_000_000 - rank)
 
     def rows():
         for prefix, choices in sorted(scores.items()):

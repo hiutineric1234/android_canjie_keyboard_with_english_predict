@@ -130,6 +130,59 @@ class ImeEngineTest {
     }
 
     @Test
+    fun englishSpellingCorrectionsAreVisibleAndKeepOriginal() {
+        val failures = mutableListOf<String>()
+        for ((typed, expected) in mapOf("teh" to "the", "hellp" to "hello", "recieve" to "receive",
+            "frend" to "friend", "simlar" to "similar", "definately" to "definitely",
+            "tommorow" to "tomorrow", "xeyboard" to "keyboard", "wrold" to "world",
+            "hllo" to "hello", "speling" to "spelling", "wierd" to "weird", "helo" to "hello",
+            "becuase" to "because", "thier" to "their", "happyness" to "happiness",
+            "langauge" to "language", "restaraunt" to "restaurant", "tomorow" to "tomorrow",
+            "yuo" to "you", "keybaord" to "keyboard", "writting" to "writing")) {
+            val choices = engine.query(typed, InputMode.ENGLISH)
+            if (choices.take(2).none { it.text == expected && it.hint == "✓" }) {
+                failures.add("$typed -> $expected got " + choices.take(6).map { it.text })
+            }
+            assertTrue(choices.any { it.text == typed })
+        }
+        assertTrue(failures.joinToString(), failures.isEmpty())
+    }
+
+    @Test
+    fun validWordsWithSwappedLettersStayFirst() {
+        val choices = engine.query("form", InputMode.ENGLISH)
+        assertEquals("form", choices.first().text)
+        assertTrue(choices.take(3).any { it.text == "from" && it.hint == "✓" })
+    }
+
+    @Test
+    fun englishNextWordsChainAndRespectBoundaries() {
+        for ((context, next) in mapOf("Good " to "morning", "thank " to "you",
+            "thank you " to "so", "How are " to "you", "I’m on my " to "way",
+            "see you " to "tomorrow", "can you please " to "send", "hello " to "world")) {
+            val choices = engine.predictEnglish(context)
+            assertEquals(context, next, choices.first().text)
+            assertTrue(choices.all { it.appendSpace })
+            assertEquals(choices.size, choices.map { it.text.lowercase() }.distinct().size)
+        }
+        for (s in listOf("hello", "hello. ", "hello\n", "你好 ", "")) assertTrue(engine.predictEnglish(s).isEmpty())
+        assertTrue(engine.predictEnglish("good ", 0).isEmpty())
+    }
+
+    @Test
+    fun englishContextPromotesMatchingCompletions() {
+        assertEquals("morning", engine.query("m", InputMode.ENGLISH, beforeCursorText = "good ").first().text)
+        assertEquals("hello", engine.query("hel", InputMode.ENGLISH).first().text)
+        assertEquals("help", engine.query("help", InputMode.ENGLISH).first().text)
+        assertEquals("hello", engine.query("helo", InputMode.ENGLISH).first().text)
+        assertEquals("similar", engine.query("simlar", InputMode.ENGLISH).first().text)
+        assertEquals("you", engine.query("yuo", InputMode.ENGLISH, beforeCursorText = "thank ").first().text)
+        assertEquals("the", engine.query("teh", InputMode.ENGLISH).first().text)
+        assertTrue(engine.query("HELO", InputMode.ENGLISH, QueryOptions(capitalizeMode = CapitalizeMode.ALL_UPPER))
+            .take(4).any { it.text == "HELLO" })
+    }
+
+    @Test
     fun english_prediction_caps_and_typo() {
         val hel = engine.query("hel", InputMode.ENGLISH)
         assertTrue(hel.any { it.text == "hello" })

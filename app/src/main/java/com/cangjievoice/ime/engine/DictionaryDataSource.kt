@@ -34,7 +34,7 @@ interface DictionaryDataSource {
     fun queryCangjieWildcard(table: String, likePattern: String, limit: Int): List<CangjieRow>
     fun queryEnglishExact(key: String, limit: Int): List<EnglishRow>
     fun queryEnglishPrefix(prefix: String, limit: Int): List<EnglishRow>
-    fun queryEnglishFuzzyCandidates(firstChar: String, minLen: Int, maxLen: Int, limit: Int): List<EnglishRow>
+    fun loadEnglishVocabulary(): List<EnglishRow>
     fun queryEnZhExact(term: String, limit: Int): List<EnZhRow>
     fun queryEnZhPrefix(prefix: String, limit: Int): List<EnZhRow>
     fun loadTradToSimpMap(): Map<Char, Char>

@@ -30,6 +30,7 @@ data class RawLookupPool(
     val cangjiePrefix: List<CangjieRow> = emptyList(),
     val englishExact: List<EnglishRow> = emptyList(),
     val englishPrefix: List<EnglishRow> = emptyList(),
+    val englishContext: List<String> = emptyList(),
     val englishFuzzy: List<EnglishRow> = emptyList(),
     val enToZhExact: List<EnZhRow> = emptyList(),
     val enToZhPrefix: List<EnZhRow> = emptyList(),
@@ -56,7 +57,7 @@ interface RecommendationStrategy {
  *     then the remaining Quick candidates.
  *   - 3+ char inputs (exceeding Quick's 2-key max) surface inline English & EN->ZH first.
  * - English:
- *   - Exact match -> frequency-ranked prefix matches -> Damerau-Levenshtein <= 1 typo fallback.
+ *   - Combine exact words, context, typo corrections and frequency-ranked completions.
  *   - Always keeps the exact raw typed word selectable.
  */
 class BasicRecommendationStrategy : RecommendationStrategy {
@@ -241,45 +242,34 @@ class BasicRecommendationStrategy : RecommendationStrategy {
         val key = ctx.normalizedAlpha
         val result = mutableListOf<Candidate>()
         val seen = HashSet<String>()
-
-        for (row in pool.englishExact) {
-            val formatted = applyCapitalization(row.word, ctx.options.capitalizeMode)
-            if (seen.add(formatted)) {
-                result.add(Candidate(formatted, CandidateType.ENGLISH_WORD, appendSpace = true))
+        fun add(word: String, correction: Boolean = false) {
+            val formatted = applyCapitalization(englishCase(word), ctx.options.capitalizeMode)
+            if (seen.add(formatted.lowercase(Locale.ROOT))) {
+                result.add(Candidate(formatted, CandidateType.ENGLISH_WORD,
+                    hint = if (correction) "✓" else "", appendSpace = true))
             }
         }
 
-        for (row in pool.englishPrefix) {
-            val formatted = applyCapitalization(row.word, ctx.options.capitalizeMode)
-            if (seen.add(formatted)) {
-                result.add(Candidate(formatted, CandidateType.ENGLISH_WORD, appendSpace = true))
-                if (result.size >= 10) break
-            }
+        pool.englishExact.filter { it.freq >= 5000 }.forEach { add(it.word) }
+        if (result.isNotEmpty()) pool.englishFuzzy.firstOrNull()?.let { add(it.word, true) }
+        val matches = pool.englishContext.filter { it.replace("'", "").startsWith(key, ignoreCase = true) }
+        matches.take(1).forEach { add(it) }
+        val best = pool.englishPrefix.firstOrNull { it.key != key }
+        val firstFix = pool.englishFuzzy.firstOrNull()
+        // Strong completions such as hel → hello stay ahead of speculative short edits.
+        if (key.length <= 3 && best != null && best.freq >= 100_000) {
+            pool.englishPrefix.filter { it.key != key && it.freq >= 100_000 }.take(3).forEach { add(it.word) }
+        } else if (best != null && (firstFix == null || best.freq >= firstFix.freq / 4)) {
+            add(best.word)
         }
-
-        if (result.size < 4 && key.length >= 2 && pool.englishFuzzy.isNotEmpty()) {
-            val fuzzyMatches = mutableListOf<Pair<EnglishRow, Int>>()
-            for (row in pool.englishFuzzy) {
-                if (damerauLevenshteinAtMost1(key, row.key) == 1) {
-                    fuzzyMatches.add(row to row.freq)
-                }
-            }
-            fuzzyMatches.sortByDescending { it.second }
-            for ((row, _) in fuzzyMatches) {
-                val formatted = applyCapitalization(row.word, ctx.options.capitalizeMode)
-                if (seen.add(formatted)) {
-                    result.add(Candidate(formatted, CandidateType.ENGLISH_WORD, appendSpace = true))
-                    if (result.size >= 8) break
-                }
-            }
+        pool.englishFuzzy.take(2).forEach { add(it.word, true) }
+        pool.englishExact.forEach { add(it.word) }
+        matches.drop(1).take(3).forEach { add(it) }
+        pool.englishPrefix.take(8).forEach { add(it.word) }
+        pool.englishFuzzy.drop(2).forEach { add(it.word, true) }
+        if (result.none { it.text == ctx.rawInput }) {
+            result.add(minOf(2, result.size), Candidate(ctx.rawInput, CandidateType.ENGLISH_WORD, appendSpace = true))
         }
-
-        // Always keep the exact raw typed word selectable.
-        if (seen.add(ctx.rawInput)) {
-            val insertPos = if (result.isEmpty()) 0 else minOf(2, result.size)
-            result.add(insertPos, Candidate(ctx.rawInput, CandidateType.ENGLISH_WORD, appendSpace = true))
-        }
-
         return result.take(ctx.options.limit)
     }
 
@@ -293,62 +283,5 @@ class BasicRecommendationStrategy : RecommendationStrategy {
                 else word[0].uppercaseChar() + word.substring(1)
             }
         }
-    }
-
-    /**
-     * Returns 0 if equal, 1 if within optimal string alignment distance 1
-     * (single insert, delete, substitution, or adjacent transposition), else 2.
-     */
-    private fun damerauLevenshteinAtMost1(a: String, b: String): Int {
-        if (a == b) return 0
-        val la = a.length
-        val lb = b.length
-        val diff = la - lb
-        if (diff > 1 || diff < -1) return 2
-
-        return when (diff) {
-            0 -> {
-                var firstDiff = -1
-                for (i in 0 until la) {
-                    if (a[i] != b[i]) {
-                        firstDiff = i
-                        break
-                    }
-                }
-                if (firstDiff < 0) return 0
-                if (firstDiff + 1 < la &&
-                    a[firstDiff] == b[firstDiff + 1] &&
-                    a[firstDiff + 1] == b[firstDiff]
-                ) {
-                    for (j in firstDiff + 2 until la) {
-                        if (a[j] != b[j]) return 2
-                    }
-                    return 1
-                }
-                for (j in firstDiff + 1 until la) {
-                    if (a[j] != b[j]) return 2
-                }
-                1
-            }
-            1 -> isOneDeletionAway(longer = a, shorter = b)
-            else -> isOneDeletionAway(longer = b, shorter = a)
-        }
-    }
-
-    private fun isOneDeletionAway(longer: String, shorter: String): Int {
-        var i = 0
-        var j = 0
-        var skipped = false
-        while (i < longer.length && j < shorter.length) {
-            if (longer[i] == shorter[j]) {
-                i++
-                j++
-            } else {
-                if (skipped) return 2
-                skipped = true
-                i++
-            }
-        }
-        return 1
     }
 }

@@ -1,0 +1,257 @@
+# Up to three preceding words | preferred next words, in order
+i|am will have want think need can don't love would was like
+i am|going not sorry so fine happy at looking ready
+i'm|going not sorry so fine happy at looking ready
+i am going|to home out back
+i'm going|to home out back
+i'm on|my the
+i'm on my|way
+on my|way own phone
+on my way|home to back now
+i want|to a you some
+i want to|know see go ask buy
+i need|to a your help some
+i need to|go know get check
+i think|it's so we you that
+i like|it to this you
+i love|you it this
+love you|too so more
+i miss|you it
+i have|to a been no
+i have to|go work leave
+i would|like love prefer
+i would like|to a some
+i'd|like love rather
+i'd like|to a some
+i will|be send let call check get
+i'll|be send let call check get
+i will be|there back home late
+i'll be|there back home late
+i can|see help do come
+i don't|know think want have understand
+i don't know|what how if why
+i didn't|know see get
+i feel|like better good
+i hope|you it we
+i hope you|are have can
+you|are can have will know want need too
+you are|welcome the so right
+you're|welcome right so the
+are you|free going okay coming sure ready still
+are you free|today tomorrow tonight now
+how|are much do can is about long was
+how are|you things we
+how are you|doing today feeling
+how do|you I we
+how can|I you we
+how can i|help get find
+how much|is does time
+how long|will does have
+how about|you tomorrow this
+how was|your the it
+how's|it your everything
+how's it|going
+what|is are do time about did can
+what are|you we the
+what are you|doing going looking talking
+what is|your the it
+what's|up the your happening
+what do|you we I
+what do you|think want mean need
+what time|is are do will
+when|will are do can is you
+when are|you we
+when will|you it we
+where|are is do can did
+where are|you we they
+where are you|now going from
+why|do are is did not
+who|is are was
+is|it the a this there
+is it|okay possible a true
+is there|a any anything
+are|you we they there
+can|you I we do
+can you|please help send check come tell call
+can you please|send help check let confirm
+can you help|me us
+can i|get have ask help see
+can we|meet go talk do
+could|you I we be
+could you|please send help tell
+could you please|send help check confirm
+would|you like be
+would you|like mind please
+would you like|to a some
+do|you we not it
+do you|have want know like need think
+do you want|to a some
+do you have|a any time
+did|you not we
+did you|get see know have finish
+don't|worry know forget want think
+don't forget|to about
+don't worry|about I
+will|be you do have
+will you|be come help
+will be|there back available ready
+we|can are will have need should
+we are|going ready here
+we can|meet do go
+let|me us know
+let me|know check see help
+let me know|if when what how
+please|let send check confirm call help find tell
+please let|me us
+please send|me the it
+please find|attached the
+please check|the your this
+send|me the it you
+send me|the a your
+call|me you back
+call me|back when later
+get|back the a it to
+get back|to home
+get back to|you me
+looking|forward for at
+looking forward|to
+looking forward to|seeing hearing meeting
+to hearing|from
+hearing from|you
+as soon|as
+as soon as|possible I you
+best|regards wishes friend
+kind|regards of
+thank|you goodness
+thank you|so very for again too
+thank you so|much
+thank you very|much
+thank you for|your the helping
+thanks|for a so again
+thanks for|your the letting helping
+thanks a|lot million
+thanks so|much
+for your|help time support information patience
+so much|for fun
+very|much good nice happy sorry
+very much|for appreciated
+no|problem worries need thanks more
+no problem|at thanks
+no worries|at mate
+yes|please I we it
+yes i|am can do will
+okay|thanks I see no
+ok|thanks I see sure
+sorry|for about I to
+sorry for|the being your
+sorry about|that the
+it's|a not okay good the time
+it|is was will looks
+it is|a not very the
+that|is you I the
+that's|great good fine okay right
+this|is morning afternoon week weekend
+this is|a the my
+here|is are you
+there|is are was
+the|same first best other next new time
+a|lot few good little new great
+a lot|of more
+a few|minutes days things
+a little|bit more
+to|the be do get see go
+to the|office airport station park
+in|the a my this
+in the|morning afternoon evening office
+on|the my your a
+on the|way phone bus train
+at|the home work least
+at the|moment office station airport
+for|the your a me you
+and|I the then you
+my|name phone friend family
+my name|is
+your|help time name phone
+phone|number call
+good|morning night afternoon evening luck job idea news
+good morning|everyone how have
+good night|sleep see
+good luck|with today
+have|a you to been
+have a|good nice great safe
+have a good|day night time weekend
+have a nice|day weekend time
+have a great|day weekend time
+nice|to day work
+nice to|meet see
+nice to meet|you
+happy|birthday new to holidays
+happy new|year
+happy birthday|to my
+congratulations|on to
+take|care a the your
+take care|of see
+see|you the if
+see you|tomorrow soon later then tonight again
+see you on|Monday Friday Saturday Sunday
+talk|to soon later
+talk to|you me
+talk to you|later soon tomorrow
+hello|world how there everyone
+hello how|are is
+hi|there how everyone
+hey|how there you
+long time|no ago
+long time no|see
+welcome|back to home
+going|to home out back
+going to|be the work do get
+go|to home out back
+go to|the work bed school
+come|back to here over
+come back|home to soon
+be|back I'll there soon
+be right|back there
+back|to home in
+back to|work the school
+time|to for is
+next|week time month year
+last|night week time year
+tomorrow|morning afternoon evening night
+today|is I we
+tonight|at I we
+meet|you at me up
+meet you|at there tomorrow
+meeting|at with tomorrow room
+work|from on at
+work from|home
+hong|Kong
+hong kong|is airport time
+credit|card
+email|address me
+social|media
+ice|cream
+new|year York phone
+new york|City
+weather|forecast today
+what about|you tomorrow
+one|of more day
+one of|the my
+wait|for a
+wait a|minute second
+just|want got a now
+just wanted|to
+let's|go meet do have
+let's meet|at tomorrow for
+see you next|week time month
+have you|been seen got ever
+how have you|been
+feel|free like better
+feel free|to
+if you|have want need can
+if you have|any a time
+if you need|help anything to
+any|questions other time
+any other|questions ideas
+more|than information details
+right|now away here

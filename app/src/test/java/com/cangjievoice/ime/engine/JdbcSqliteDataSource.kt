@@ -107,29 +107,12 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
         return out
     }
 
-    override fun queryEnglishFuzzyCandidates(
-        firstChar: String,
-        minLen: Int,
-        maxLen: Int,
-        limit: Int,
-    ): List<EnglishRow> {
-        val sql = """
-            SELECT key, word, freq FROM english
-            WHERE length(key) BETWEEN ? AND ? AND substr(key, 1, 1) = ?
-            ORDER BY freq DESC
-            LIMIT ?
-        """.trimIndent()
-        val out = mutableListOf<EnglishRow>()
-        conn.prepareStatement(sql).use { ps ->
-            ps.setInt(1, minLen)
-            ps.setInt(2, maxLen)
-            ps.setString(3, firstChar)
-            ps.setInt(4, limit)
-            ps.executeQuery().use { rs ->
-                while (rs.next()) out.add(EnglishRow(rs.getString(1), rs.getString(2), rs.getInt(3)))
+    override fun loadEnglishVocabulary(): List<EnglishRow> = buildList {
+        conn.createStatement().use { statement ->
+            statement.executeQuery("SELECT key, word, freq FROM english").use { rs ->
+                while (rs.next()) add(EnglishRow(rs.getString(1), rs.getString(2), rs.getInt(3)))
             }
         }
-        return out
     }
 
     override fun queryEnZhExact(term: String, limit: Int): List<EnZhRow> {
