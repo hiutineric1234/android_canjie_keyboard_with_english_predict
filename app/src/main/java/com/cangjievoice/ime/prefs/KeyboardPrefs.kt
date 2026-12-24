@@ -1,0 +1,148 @@
+package com.cangjievoice.ime.prefs
+
+import android.content.Context
+import com.cangjievoice.ime.engine.InputMode
+import com.cangjievoice.ime.voice.VoiceLanguage
+
+enum class KeyboardHeight(
+    val id: String,
+    val label: String,
+    val rowHeightDp: Float,
+    val numberRowHeightDp: Float,
+) {
+    COMPACT("compact", "緊湊", 44f, 35f),
+    NORMAL("normal", "標準", 49f, 38f),
+    TALL("tall", "較高（推薦）", 54f, 41f),
+    EXTRA_TALL("extra_tall", "超高", 60f, 44f);
+
+    companion object {
+        fun fromId(id: String?): KeyboardHeight =
+            entries.firstOrNull { it.id == id } ?: TALL
+    }
+}
+
+class KeyboardPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var defaultChineseMode: InputMode
+        get() {
+            val mode = InputMode.fromId(prefs.getString(KEY_DEFAULT_ZH_MODE, InputMode.CANGJIE_3.id))
+            return if (mode.isChinese) mode else InputMode.CANGJIE_3
+        }
+        set(value) {
+            val zh = if (value.isChinese) value else InputMode.CANGJIE_3
+            prefs.edit().putString(KEY_DEFAULT_ZH_MODE, zh.id).apply()
+        }
+
+    var lastActiveMode: InputMode
+        get() = InputMode.fromId(prefs.getString(KEY_LAST_MODE, defaultChineseMode.id))
+        set(value) = prefs.edit().putString(KEY_LAST_MODE, value.id).apply()
+
+    var inlineEnglishEnabled: Boolean
+        get() = prefs.getBoolean(KEY_INLINE_EN, true)
+        set(value) = prefs.edit().putBoolean(KEY_INLINE_EN, value).apply()
+
+    var enToZhHintsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EN_TO_ZH, true)
+        set(value) = prefs.edit().putBoolean(KEY_EN_TO_ZH, value).apply()
+
+    var voiceLanguage: VoiceLanguage
+        get() = VoiceLanguage.fromTag(prefs.getString(KEY_VOICE_LANG, VoiceLanguage.AUTO.tag))
+        set(value) = prefs.edit().putString(KEY_VOICE_LANG, value.tag).apply()
+
+    var defaultChineseVoice: VoiceLanguage
+        get() {
+            val v = VoiceLanguage.fromTag(prefs.getString(KEY_DEFAULT_ZH_VOICE, VoiceLanguage.CANTONESE_HK.tag))
+            return if (v == VoiceLanguage.MANDARIN_TW) v else VoiceLanguage.CANTONESE_HK
+        }
+        set(value) {
+            val zh = if (value == VoiceLanguage.MANDARIN_TW) value else VoiceLanguage.CANTONESE_HK
+            prefs.edit().putString(KEY_DEFAULT_ZH_VOICE, zh.tag).apply()
+        }
+
+    var hapticFeedback: Boolean
+        get() = prefs.getBoolean(KEY_HAPTIC, true)
+        set(value) = prefs.edit().putBoolean(KEY_HAPTIC, value).apply()
+
+    var autoCapitalize: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CAP, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_CAP, value).apply()
+
+    var keyPreviewEnabled: Boolean
+        get() = prefs.getBoolean(KEY_KEY_PREVIEW, true)
+        set(value) = prefs.edit().putBoolean(KEY_KEY_PREVIEW, value).apply()
+
+    var numberRowEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NUMBER_ROW, true)
+        set(value) = prefs.edit().putBoolean(KEY_NUMBER_ROW, value).apply()
+
+    var keyboardHeight: KeyboardHeight
+        get() = KeyboardHeight.fromId(prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeight.TALL.id))
+        set(value) = prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.id).apply()
+
+    var simpleLayoutEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SIMPLE_LAYOUT, false)
+        set(value) = prefs.edit().putBoolean(KEY_SIMPLE_LAYOUT, value).apply()
+
+    var recentEmojis: List<String>
+        get() {
+            val raw = prefs.getString(KEY_RECENT_EMOJIS, "") ?: ""
+            return if (raw.isEmpty()) emptyList() else raw.split('\u001F').filter { it.isNotEmpty() }
+        }
+        set(value) = prefs.edit().putString(KEY_RECENT_EMOJIS, value.joinToString("\u001F")).apply()
+
+    var clipboardEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CLIPBOARD_ENABLED, value).apply()
+
+    var enabledModes: List<InputMode>
+        get() = EnabledModesHelper.parse(prefs.getString(KEY_ENABLED_MODES, null))
+        set(value) {
+            val safe = EnabledModesHelper.parse(EnabledModesHelper.serialize(value))
+            prefs.edit().putString(KEY_ENABLED_MODES, EnabledModesHelper.serialize(safe)).apply()
+            if (lastActiveMode !in safe) {
+                lastActiveMode = safe.first()
+            }
+            val enabledZh = safe.filter { it.isChinese }
+            if (enabledZh.isNotEmpty() && defaultChineseMode !in enabledZh) {
+                defaultChineseMode = enabledZh.first()
+            }
+        }
+
+    fun isModeEnabled(mode: InputMode): Boolean = mode in enabledModes
+
+    fun setModeEnabled(mode: InputMode, enabled: Boolean): Boolean {
+        val updated = EnabledModesHelper.toggle(enabledModes, mode, enabled) ?: return false
+        enabledModes = updated
+        return true
+    }
+
+    var simplifiedOutputEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SIMPLIFIED_OUTPUT, false)
+        set(value) = prefs.edit().putBoolean(KEY_SIMPLIFIED_OUTPUT, value).apply()
+
+    var clipboardSerialized: String
+        get() = prefs.getString(KEY_CLIPBOARD_DATA, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLIPBOARD_DATA, value).apply()
+
+    companion object {
+        private const val PREFS_NAME = "cangjie_voice_prefs"
+        private const val KEY_DEFAULT_ZH_MODE = "default_zh_mode"
+        private const val KEY_LAST_MODE = "last_active_mode"
+        private const val KEY_INLINE_EN = "inline_english_enabled"
+        private const val KEY_EN_TO_ZH = "en_to_zh_hints_enabled"
+        private const val KEY_VOICE_LANG = "voice_language"
+        private const val KEY_DEFAULT_ZH_VOICE = "default_zh_voice"
+        private const val KEY_HAPTIC = "haptic_feedback"
+        private const val KEY_AUTO_CAP = "auto_capitalize"
+        private const val KEY_KEY_PREVIEW = "key_preview_enabled"
+        private const val KEY_NUMBER_ROW = "number_row_enabled"
+        private const val KEY_KEYBOARD_HEIGHT = "keyboard_height"
+        private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
+        private const val KEY_RECENT_EMOJIS = "recent_emojis"
+        private const val KEY_CLIPBOARD_ENABLED = "clipboard_enabled"
+        private const val KEY_ENABLED_MODES = "enabled_modes"
+        private const val KEY_SIMPLIFIED_OUTPUT = "simplified_output_enabled"
+        private const val KEY_CLIPBOARD_DATA = "clipboard_data"
+    }
+}

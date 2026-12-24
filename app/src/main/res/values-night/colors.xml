@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Gboard Material You Dark Palette -->
+    <color name="kb_bg">#1B1C1F</color>
+    <color name="kb_strip_bg">#1B1C1F</color>
+    <color name="key_normal_bg">#2D2F34</color>
+    <color name="key_normal_pressed">#3E4148</color>
+    <color name="key_normal_shadow">#121316</color>
+    <color name="key_action_bg">#23252A</color>
+    <color name="key_action_pressed">#34373E</color>
+    <color name="key_action_shadow">#111214</color>
+
+    <color name="accent_blue">#8AB4F8</color>
+    <color name="accent_blue_pressed">#669DF6</color>
+    <color name="accent_blue_text">#1A1C1E</color>
+    <color name="accent_soft_bg">#283A56</color>
+    <color name="accent_soft_text">#AECBFA</color>
+
+    <color name="chip_bg">#2A2D33</color>
+    <color name="chip_active_bg">#283A56</color>
+    <color name="chip_text">#E8EAED</color>
+    <color name="chip_active_text">#AECBFA</color>
+
+    <color name="text_primary">#E8EAED</color>
+    <color name="text_secondary">#9AA0A6</color>
+    <color name="text_hint">#7F868E</color>
+    <color name="divider_subtle">#353840</color>
+
+    <color name="cand_english_bg">#24344B</color>
+    <color name="cand_en_zh_bg">#1E3526</color>
+    <color name="cand_en_zh_hint">#81C995</color>
+
+    <color name="clip_card_bg">#2A2D33</color>
+    <color name="clip_card_pinned_bg">#22324A</color>
+    <color name="clip_card_border">#3C4048</color>
+
+    <color name="mic_active_bg">#8AB4F8</color>
+    <color name="mic_active_icon">#1B1C1F</color>
+    <color name="meter_track">#333740</color>
+    <color name="meter_fill">#8AB4F8</color>
+
+    <color name="preview_bg">#3A3D45</color>
+    <color name="preview_stroke">#4C505A</color>
+
+    <color name="app_bg">#131417</color>
+    <color name="card_bg">#1E2025</color>
+    <color name="status_ok">#81C995</color>
+    <color name="status_warn">#FDD663</color>
+</resources>

@@ -1,0 +1,898 @@
+package com.cangjievoice.ime.ime
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.cangjievoice.ime.R
+import com.cangjievoice.ime.engine.CangjieRadicals
+import com.cangjievoice.ime.engine.InputMode
+import kotlin.math.abs
+
+enum class KeyboardPage {
+    ALPHA,
+    SYMBOLS_1,
+    SYMBOLS_2,
+}
+
+enum class ShiftState {
+    OFF,
+    ON,
+    LOCKED,
+}
+
+/**
+ * Builds Gboard-style 4-row keyboard layouts:
+ * - Elevated white/dark rounded keycaps with subtle bottom shadow lip
+ * - Dual-label Cangjie/Quick keys (radical + tiny QWERTY letter + 1-0 top-row hints)
+ * - Long-press Q-P for digits, Z for '*' wildcard, '.'/'。' for quick punctuation strip
+ * - Hold-to-repeat Backspace
+ * - Gboard Spacebar horizontal swipe cursor control
+ * - Signature pill-shaped blue Enter key
+ */
+class KeyboardViewBuilder(
+    private val context: Context,
+    private val callbacks: Callbacks,
+) {
+    interface Callbacks {
+        fun onLetterKey(letter: Char)
+        fun onSymbolKey(text: String)
+        fun onBackspace()
+        fun onBackspaceReleased()
+        fun onEnter()
+        fun onSpaceTap()
+        fun onSpaceLongPress()
+        fun onSpaceSwipeMode(direction: Int)
+        fun onShiftTap()
+        fun onShiftLongPress()
+        fun onPageChange(page: KeyboardPage)
+        fun onSwitchModeQuick()
+        fun onShowQuickPunctuation(items: List<String>)
+        fun onKeyPressFeedback()
+        fun isKeyPreviewEnabled(): Boolean
+    }
+
+    private val density = context.resources.displayMetrics.density
+    private val handler = Handler(Looper.getMainLooper())
+    private val previewPopup = KeyPreviewPopup(context)
+    private var backspaceRepeatRunnable: Runnable? = null
+
+    // Cached references for <0.2ms in-place Shift updates (zero view rebuilds while typing)
+    private val alphaLetterViews = ArrayList<Pair<Char, TextView>>(26)
+    private var shiftFrame: FrameLayout? = null
+    private var shiftIcon: ImageView? = null
+    private var shiftShowsRadicals: Boolean = false
+
+    fun attachPreviewOverlay(root: ViewGroup, bubble: TextView) {
+        previewPopup.attach(root, bubble)
+    }
+
+    fun updateShiftUi(shiftState: ShiftState) {
+        if (shiftShowsRadicals) return
+        val upper = shiftState != ShiftState.OFF
+        for ((ch, tv) in alphaLetterViews) {
+            val target = if (upper) ch.uppercaseChar().toString() else ch.toString()
+            if (tv.text != target) {
+                tv.text = target
+            }
+        }
+        shiftFrame?.setBackgroundResource(
+            when (shiftState) {
+                ShiftState.LOCKED -> R.drawable.bg_key_enter
+                ShiftState.ON -> R.drawable.bg_key_action_active
+                ShiftState.OFF -> R.drawable.bg_key_action
+            }
+        )
+        shiftIcon?.let { icon ->
+            icon.setImageResource(
+                if (shiftState == ShiftState.LOCKED) R.drawable.ic_shift_locked else R.drawable.ic_shift
+            )
+            icon.setColorFilter(
+                ContextCompat.getColor(
+                    context,
+                    when (shiftState) {
+                        ShiftState.LOCKED -> R.color.accent_blue_text
+                        ShiftState.ON -> R.color.chip_active_text
+                        ShiftState.OFF -> R.color.text_primary
+                    }
+                )
+            )
+        }
+    }
+
+    fun dp(value: Float): Int = (value * density).toInt()
+
+    fun dismissPopups() {
+        previewPopup.dismiss()
+        stopBackspaceRepeat()
+    }
+
+    fun populateRows(
+        container: LinearLayout,
+        mode: InputMode,
+        page: KeyboardPage,
+        shiftState: ShiftState,
+        enterLabel: String,
+        useEnterIcon: Boolean,
+        showSwipeArrows: Boolean = true,
+        showNumberRow: Boolean = true,
+        spaceLabel: String = mode.spaceLabel,
+        rowHeightDp: Float = 54f,
+        numberRowHeightDp: Float = 41f,
+        simpleLayout: Boolean = false,
+    ) {
+        previewPopup.dismiss()
+        stopBackspaceRepeat()
+        alphaLetterViews.clear()
+        shiftFrame = null
+        shiftIcon = null
+        shiftShowsRadicals = mode.isChinese
+        container.isMotionEventSplittingEnabled = true
+        container.removeAllViews()
+
+        when (page) {
+            KeyboardPage.ALPHA -> buildAlphaRows(
+                container, mode, shiftState, enterLabel, useEnterIcon,
+                showSwipeArrows, showNumberRow, spaceLabel, rowHeightDp, numberRowHeightDp, simpleLayout,
+            )
+            KeyboardPage.SYMBOLS_1 -> buildSymbolRows(container, mode, page = 1, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
+            KeyboardPage.SYMBOLS_2 -> buildSymbolRows(container, mode, page = 2, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
+        }
+    }
+
+    private fun buildAlphaRows(
+        container: LinearLayout,
+        mode: InputMode,
+        shiftState: ShiftState,
+        enterLabel: String,
+        useEnterIcon: Boolean,
+        showSwipeArrows: Boolean,
+        showNumberRow: Boolean,
+        spaceLabel: String,
+        rowHeightDp: Float,
+        numberRowHeightDp: Float,
+        simpleLayout: Boolean,
+    ) {
+        val showRadicals = mode.isChinese
+        val topRow = "qwertyuiop"
+        val midRow = "asdfghjkl"
+        val botRow = "zxcvbnm"
+        val digits = "1234567890"
+        val effectiveNumberRow = showNumberRow && !simpleLayout
+
+        // Optional dedicated top Number Row (1-0) above letters (hidden in Simple Layout)
+        if (effectiveNumberRow) {
+            val numRow = createRow(heightDp = numberRowHeightDp)
+            for (d in digits) {
+                numRow.addView(createNumberKey(d.toString(), 1f))
+            }
+            container.addView(numRow)
+        }
+
+        // Row 1: Q-P
+        val r1 = createRow(heightDp = rowHeightDp)
+        for (i in topRow.indices) {
+            val ch = topRow[i]
+            val sym = if (effectiveNumberRow) {
+                longPressSymbolFor(ch, isChinese = showRadicals)
+            } else {
+                digits[i].toString()
+            }
+            r1.addView(
+                createAlphaKey(
+                    letter = ch,
+                    showRadicals = showRadicals,
+                    shiftState = shiftState,
+                    topHint = if (simpleLayout) null else sym,
+                    longPressChar = sym,
+                    weight = 1f,
+                )
+            )
+        }
+        container.addView(r1)
+
+        // Row 2: A-L — A and L absorb the 0.45f stagger edges so there are ZERO dead zones!
+        val r2 = createRow(heightDp = rowHeightDp)
+        for (i in midRow.indices) {
+            val ch = midRow[i]
+            val sym = longPressSymbolFor(ch, isChinese = showRadicals)
+            val edge = when (i) {
+                0 -> StaggerEdge.LEFT
+                midRow.lastIndex -> StaggerEdge.RIGHT
+                else -> StaggerEdge.NONE
+            }
+            r2.addView(
+                createAlphaKey(
+                    letter = ch,
+                    showRadicals = showRadicals,
+                    shiftState = shiftState,
+                    topHint = if (simpleLayout) null else sym,
+                    longPressChar = if (simpleLayout) null else sym,
+                    weight = if (edge == StaggerEdge.NONE) 1f else 1.45f,
+                    staggerEdge = edge,
+                )
+            )
+        }
+        container.addView(r2)
+
+        // Row 3: Shift + Z-M + Backspace (Z keeps '*' wildcard in Chinese modes even in Simple Layout)
+        val r3 = createRow(heightDp = rowHeightDp)
+        r3.addView(createShiftKey(showRadicals, shiftState, weight = 1.45f))
+        for (ch in botRow) {
+            val sym = longPressSymbolFor(ch, isChinese = showRadicals)
+            val keepWildcard = showRadicals && ch == 'z'
+            r3.addView(
+                createAlphaKey(
+                    letter = ch,
+                    showRadicals = showRadicals,
+                    shiftState = shiftState,
+                    topHint = if (simpleLayout) null else sym,
+                    longPressChar = if (simpleLayout && !keepWildcard) null else sym,
+                    weight = 1f,
+                )
+            )
+        }
+        r3.addView(createBackspaceKey(weight = 1.45f))
+        container.addView(r3)
+
+        // Row 4: ?123 | , / ， | Spacebar | . / 。 | Enter pill
+        val r4 = createRow(heightDp = rowHeightDp)
+        r4.addView(createActionTextKey("?123", weight = 1.4f) {
+            callbacks.onPageChange(KeyboardPage.SYMBOLS_1)
+        })
+        val commaText = if (showRadicals) "，" else ","
+        r4.addView(createPunctuationKey(commaText, weight = 0.95f) {
+            callbacks.onShowQuickPunctuation(listOf("，", "、", "；", "：", "（", "）", "「", "」"))
+        })
+        r4.addView(createSpacebar(spaceLabel, showSwipeArrows, weight = 4.6f))
+        val periodText = if (showRadicals) "。" else "."
+        r4.addView(createPunctuationKey(periodText, weight = 0.95f) {
+            val list = if (showRadicals) {
+                listOf("。", "，", "？", "！", "、", "；", "：", "「", "」", "…")
+            } else {
+                listOf(".", ",", "?", "!", "'", "-", ":", ";", "/")
+            }
+            callbacks.onShowQuickPunctuation(list)
+        })
+        r4.addView(createEnterKey(enterLabel, useEnterIcon, weight = 1.6f))
+        container.addView(r4)
+    }
+
+    private fun buildSymbolRows(
+        container: LinearLayout,
+        mode: InputMode,
+        page: Int,
+        enterLabel: String,
+        useEnterIcon: Boolean,
+        showSwipeArrows: Boolean,
+        spaceLabel: String,
+        rowHeightDp: Float,
+    ) {
+        val isZh = mode.isChinese
+        val rows = if (page == 1) {
+            listOf(
+                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+                if (isZh) listOf("@", "#", "$", "%", "&", "-", "+", "（", "）", "/")
+                else listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
+                if (isZh) listOf("*", "\"", "'", "：", "；", "！", "？")
+                else listOf("*", "\"", "'", ":", ";", "!", "?"),
+            )
+        } else {
+            listOf(
+                listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "△"),
+                if (isZh) listOf("「", "」", "『", "』", "【", "】", "—", "…", "～", "、")
+                else listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\\"),
+                listOf("%", "©", "®", "™", "✓", "[", "]"),
+            )
+        }
+
+        // Row 1
+        val r1 = createRow(heightDp = rowHeightDp)
+        for (sym in rows[0]) r1.addView(createSymbolKey(sym, 1f))
+        container.addView(r1)
+
+        // Row 2
+        val r2 = createRow(heightDp = rowHeightDp)
+        for (sym in rows[1]) r2.addView(createSymbolKey(sym, 1f))
+        container.addView(r2)
+
+        // Row 3: toggle page + symbols + backspace
+        val r3 = createRow(heightDp = rowHeightDp)
+        r3.addView(createActionTextKey(if (page == 1) "=\\<" else "?123", weight = 1.45f) {
+            callbacks.onPageChange(if (page == 1) KeyboardPage.SYMBOLS_2 else KeyboardPage.SYMBOLS_1)
+        })
+        for (sym in rows[2]) r3.addView(createSymbolKey(sym, 1f))
+        r3.addView(createBackspaceKey(weight = 1.45f))
+        container.addView(r3)
+
+        // Row 4
+        val r4 = createRow(heightDp = rowHeightDp)
+        val backLabel = if (isZh) "倉頡" else "ABC"
+        r4.addView(createActionTextKey(backLabel, weight = 1.45f) {
+            callbacks.onPageChange(KeyboardPage.ALPHA)
+        })
+        r4.addView(createSymbolKey(if (isZh) "，" else ",", 0.95f))
+        r4.addView(createSpacebar(spaceLabel, showSwipeArrows, weight = 4.6f))
+        r4.addView(createSymbolKey(if (isZh) "。" else ".", 0.95f))
+        r4.addView(createEnterKey(enterLabel, useEnterIcon, weight = 1.6f))
+        container.addView(r4)
+    }
+
+    private fun createRow(heightDp: Float = 54f): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isMotionEventSplittingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(heightDp)
+            )
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createNumberKey(digit: String, weight: Float): View {
+        val tv = TextView(context).apply {
+            text = digit
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            includeFontPadding = false
+            setBackgroundResource(R.drawable.bg_key_normal)
+            layoutParams = keyLayoutParams(weight)
+        }
+
+        tv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    if (callbacks.isKeyPreviewEnabled()) {
+                        previewPopup.show(v, digit)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    callbacks.onSymbolKey(digit)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
+        return tv
+    }
+
+    private enum class StaggerEdge { NONE, LEFT, RIGHT }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createAlphaKey(
+        letter: Char,
+        showRadicals: Boolean,
+        shiftState: ShiftState,
+        topHint: String?,
+        longPressChar: String?,
+        weight: Float,
+        staggerEdge: StaggerEdge = StaggerEdge.NONE,
+    ): View {
+        // Outer wrapper captures the full edge-to-edge hitbox (including stagger margin on A and L)
+        val visualKey = FrameLayout(context).apply {
+            setBackgroundResource(R.drawable.bg_key_normal)
+            isDuplicateParentStateEnabled = true
+        }
+
+        val touchContainer: View = if (staggerEdge == StaggerEdge.NONE) {
+            visualKey.layoutParams = keyLayoutParams(weight)
+            visualKey.isClickable = true
+            visualKey.isFocusable = true
+            visualKey
+        } else {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = keyLayoutParams(weight)
+                isClickable = true
+                isFocusable = true
+                if (staggerEdge == StaggerEdge.LEFT) {
+                    addView(View(context), LinearLayout.LayoutParams(0, 1, 0.45f))
+                    addView(visualKey, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f))
+                } else {
+                    addView(visualKey, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f))
+                    addView(View(context), LinearLayout.LayoutParams(0, 1, 0.45f))
+                }
+            }
+        }
+
+        val displayMain = if (showRadicals) {
+            CangjieRadicals.radicalFor(letter).toString()
+        } else {
+            if (shiftState == ShiftState.OFF) letter.toString() else letter.uppercaseChar().toString()
+        }
+
+        val mainTv = TextView(context).apply {
+            text = displayMain
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (showRadicals) 21f else 23f)
+            typeface = Typeface.DEFAULT
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {
+                if (showRadicals) bottomMargin = dp(9f)
+            }
+        }
+        visualKey.addView(mainTv)
+        if (!showRadicals) {
+            alphaLetterViews.add(letter to mainTv)
+        }
+
+        if (showRadicals) {
+            val subLetter = TextView(context).apply {
+                text = letter.uppercaseChar().toString()
+                setTextColor(ContextCompat.getColor(context, R.color.text_hint))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                includeFontPadding = false
+                gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply {
+                    bottomMargin = dp(5f)
+                }
+            }
+            visualKey.addView(subLetter)
+        }
+
+        if (!topHint.isNullOrEmpty()) {
+            val hintTv = TextView(context).apply {
+                text = topHint
+                setTextColor(ContextCompat.getColor(context, R.color.text_hint))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                includeFontPadding = false
+                gravity = Gravity.TOP or Gravity.END
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply {
+                    topMargin = dp(4f)
+                    marginEnd = dp(5f)
+                }
+            }
+            visualKey.addView(hintTv)
+        }
+
+        var longPressTriggered = false
+        val longPressRunnable = Runnable {
+            if (longPressChar != null) {
+                longPressTriggered = true
+                callbacks.onKeyPressFeedback()
+                if (callbacks.isKeyPreviewEnabled()) {
+                    previewPopup.show(visualKey, longPressChar)
+                }
+                callbacks.onSymbolKey(longPressChar)
+            }
+        }
+
+        touchContainer.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressTriggered = false
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    if (callbacks.isKeyPreviewEnabled()) {
+                        previewPopup.show(visualKey, mainTv.text.toString())
+                    }
+                    if (longPressChar != null) {
+                        handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    if (!longPressTriggered) {
+                        callbacks.onLetterKey(letter)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        return touchContainer
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createSymbolKey(symbol: String, weight: Float): View {
+        val tv = TextView(context).apply {
+            text = symbol
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            includeFontPadding = false
+            setBackgroundResource(R.drawable.bg_key_normal)
+            layoutParams = keyLayoutParams(weight)
+        }
+
+        tv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    if (callbacks.isKeyPreviewEnabled()) {
+                        previewPopup.show(v, symbol)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    callbacks.onSymbolKey(symbol)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
+        return tv
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createPunctuationKey(
+        symbol: String,
+        weight: Float,
+        onLongPress: () -> Unit,
+    ): View {
+        val tv = TextView(context).apply {
+            text = symbol
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            includeFontPadding = false
+            setBackgroundResource(R.drawable.bg_key_action)
+            layoutParams = keyLayoutParams(weight)
+        }
+
+        var longPressed = false
+        val runnable = Runnable {
+            longPressed = true
+            callbacks.onKeyPressFeedback()
+            previewPopup.dismiss()
+            onLongPress()
+        }
+
+        tv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressed = false
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    handler.postDelayed(runnable, LONG_PRESS_MS)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(runnable)
+                    v.isPressed = false
+                    if (!longPressed) {
+                        callbacks.onSymbolKey(symbol)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(runnable)
+                    v.isPressed = false
+                    true
+                }
+                else -> false
+            }
+        }
+        return tv
+    }
+
+    private fun createShiftKey(showRadicals: Boolean, shiftState: ShiftState, weight: Float): View {
+        val frame = FrameLayout(context).apply {
+            layoutParams = keyLayoutParams(weight)
+            setBackgroundResource(
+                if (showRadicals) {
+                    R.drawable.bg_key_action
+                } else {
+                    when (shiftState) {
+                        ShiftState.LOCKED -> R.drawable.bg_key_enter
+                        ShiftState.ON -> R.drawable.bg_key_action_active
+                        ShiftState.OFF -> R.drawable.bg_key_action
+                    }
+                }
+            )
+            isClickable = true
+            isLongClickable = !showRadicals
+            contentDescription = if (showRadicals) "切換輸入模式" else "大寫（連按兩次或長按鎖定）"
+        }
+
+        if (showRadicals) {
+            val tv = TextView(context).apply {
+                text = "中/英"
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            frame.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            frame.setOnClickListener {
+                callbacks.onKeyPressFeedback()
+                callbacks.onSwitchModeQuick()
+            }
+        } else {
+            val icon = ImageView(context).apply {
+                setImageResource(
+                    if (shiftState == ShiftState.LOCKED) R.drawable.ic_shift_locked else R.drawable.ic_shift
+                )
+                setColorFilter(
+                    ContextCompat.getColor(
+                        context,
+                        when (shiftState) {
+                            ShiftState.LOCKED -> R.color.accent_blue_text
+                            ShiftState.ON -> R.color.chip_active_text
+                            ShiftState.OFF -> R.color.text_primary
+                        }
+                    )
+                )
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+            }
+            frame.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            shiftFrame = frame
+            shiftIcon = icon
+            frame.setOnClickListener {
+                callbacks.onKeyPressFeedback()
+                callbacks.onShiftTap()
+            }
+            frame.setOnLongClickListener {
+                callbacks.onKeyPressFeedback()
+                callbacks.onShiftLongPress()
+                true
+            }
+        }
+        return frame
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createBackspaceKey(weight: Float): View {
+        val iv = ImageView(context).apply {
+            setImageResource(R.drawable.ic_backspace)
+            setColorFilter(ContextCompat.getColor(context, R.color.text_primary))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(13f), dp(12f), dp(13f), dp(12f))
+            setBackgroundResource(R.drawable.bg_key_action)
+            layoutParams = keyLayoutParams(weight)
+            contentDescription = "刪除"
+        }
+
+        iv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    callbacks.onBackspace()
+                    startBackspaceRepeat()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    stopBackspaceRepeat()
+                    callbacks.onBackspaceReleased()
+                    true
+                }
+                else -> false
+            }
+        }
+        return iv
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createSpacebar(label: String, showSwipeArrows: Boolean, weight: Float): View {
+        val tv = TextView(context).apply {
+            text = if (showSwipeArrows) "‹ $label ›" else label
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setBackgroundResource(R.drawable.bg_key_space)
+            layoutParams = keyLayoutParams(weight)
+            contentDescription = "空白鍵（左右滑動切換輸入模式，長按切換系統鍵盤）"
+        }
+
+        val cancelLongPressPx = dp(14f).toFloat()
+        val swipeThresholdPx = dp(44f).toFloat()
+        var downX = 0f
+        var swiped = false
+        var longPressed = false
+
+        val longPressRunnable = Runnable {
+            if (!swiped) {
+                longPressed = true
+                callbacks.onKeyPressFeedback()
+                callbacks.onSpaceLongPress()
+            }
+        }
+
+        tv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    downX = event.x
+                    swiped = false
+                    longPressed = false
+                    callbacks.onKeyPressFeedback()
+                    handler.postDelayed(longPressRunnable, SPACE_LONG_PRESS_MS)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - downX
+                    if (abs(dx) >= cancelLongPressPx) {
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    if (!swiped && !longPressed && abs(dx) >= swipeThresholdPx) {
+                        swiped = true
+                        callbacks.onKeyPressFeedback()
+                        callbacks.onSpaceSwipeMode(if (dx > 0) 1 else -1)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    v.isPressed = false
+                    if (!swiped && !longPressed) {
+                        callbacks.onSpaceTap()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    v.isPressed = false
+                    true
+                }
+                else -> false
+            }
+        }
+        return tv
+    }
+
+    private fun createActionTextKey(label: String, weight: Float, onClick: () -> Unit): View {
+        return TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundResource(R.drawable.bg_key_action)
+            layoutParams = keyLayoutParams(weight)
+            setOnClickListener {
+                callbacks.onKeyPressFeedback()
+                onClick()
+            }
+        }
+    }
+
+    private fun createEnterKey(label: String, useIcon: Boolean, weight: Float): View {
+        val frame = FrameLayout(context).apply {
+            layoutParams = keyLayoutParams(weight)
+            setBackgroundResource(R.drawable.bg_key_enter)
+            isClickable = true
+            contentDescription = label
+        }
+
+        if (useIcon) {
+            val iv = ImageView(context).apply {
+                setImageResource(R.drawable.ic_enter)
+                setColorFilter(ContextCompat.getColor(context, R.color.accent_blue_text))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+            }
+            frame.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            val tv = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(context, R.color.accent_blue_text))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            frame.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+
+        frame.setOnClickListener {
+            callbacks.onKeyPressFeedback()
+            callbacks.onEnter()
+        }
+        return frame
+    }
+
+    private fun keyLayoutParams(weight: Float): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
+    }
+
+    private fun startBackspaceRepeat() {
+        stopBackspaceRepeat()
+        val runnable = object : Runnable {
+            override fun run() {
+                callbacks.onBackspace()
+                handler.postDelayed(this, BACKSPACE_REPEAT_MS)
+            }
+        }
+        backspaceRepeatRunnable = runnable
+        handler.postDelayed(runnable, BACKSPACE_INITIAL_DELAY_MS)
+    }
+
+    private fun stopBackspaceRepeat() {
+        backspaceRepeatRunnable?.let { handler.removeCallbacks(it) }
+        backspaceRepeatRunnable = null
+    }
+
+    private fun longPressSymbolFor(letter: Char, isChinese: Boolean): String = when (letter) {
+        // Row 1 (shown when dedicated 1-0 number row is visible)
+        'q' -> "~"
+        'w' -> "^"
+        'e' -> "%"
+        'r' -> "/"
+        't' -> "\\"
+        'y' -> "="
+        'u' -> "["
+        'i' -> "]"
+        'o' -> "<"
+        'p' -> ">"
+        // Row 2 (Gboard standard)
+        'a' -> "@"
+        's' -> "#"
+        'd' -> "$"
+        'f' -> "_"
+        'g' -> "&"
+        'h' -> "-"
+        'j' -> "+"
+        'k' -> if (isChinese) "（" else "("
+        'l' -> if (isChinese) "）" else ")"
+        // Row 3 (Gboard standard; Z keeps '*' wildcard)
+        'z' -> "*"
+        'x' -> "\""
+        'c' -> "'"
+        'v' -> if (isChinese) "：" else ":"
+        'b' -> if (isChinese) "；" else ";"
+        'n' -> if (isChinese) "！" else "!"
+        'm' -> if (isChinese) "？" else "?"
+        else -> ""
+    }
+
+    companion object {
+        private const val LONG_PRESS_MS = 380L
+        private const val SPACE_LONG_PRESS_MS = 420L
+        private const val BACKSPACE_INITIAL_DELAY_MS = 400L
+        private const val BACKSPACE_REPEAT_MS = 55L
+    }
+}

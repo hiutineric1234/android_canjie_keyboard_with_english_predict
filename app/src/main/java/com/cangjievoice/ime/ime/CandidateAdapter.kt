@@ -1,0 +1,102 @@
+package com.cangjievoice.ime.ime
+
+import android.graphics.Typeface
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
+import com.cangjievoice.ime.R
+import com.cangjievoice.ime.engine.Candidate
+import com.cangjievoice.ime.engine.CandidateType
+
+class CandidateAdapter(
+    private val isGridMode: Boolean = false,
+    private val onCandidateClick: (Candidate) -> Unit,
+) : RecyclerView.Adapter<CandidateAdapter.VH>() {
+
+    private var items: List<Candidate> = emptyList()
+
+    fun submitList(newItems: List<Candidate>) {
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val layout = if (isGridMode) R.layout.item_candidate_grid else R.layout.item_candidate
+        val view = LayoutInflater.from(parent.context).inflate(layout, parent, false)
+        return VH(view, isGridMode)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        holder.bind(items[position], isFirst = position == 0, isLast = position == items.lastIndex)
+    }
+
+    inner class VH(itemView: View, private val grid: Boolean) : RecyclerView.ViewHolder(itemView) {
+        private val bubble: LinearLayout? = if (grid) {
+            itemView.findViewById(R.id.candidateGridCell)
+        } else {
+            itemView.findViewById(R.id.candidateBubble)
+        }
+        private val mainTv: TextView = itemView.findViewById(
+            if (grid) R.id.tvGridMain else R.id.tvCandidateMain
+        )
+        private val hintTv: TextView = itemView.findViewById(
+            if (grid) R.id.tvGridHint else R.id.tvCandidateHint
+        )
+        private val divider: View? = if (grid) null else itemView.findViewById(R.id.candidateDivider)
+
+        fun bind(candidate: Candidate, isFirst: Boolean, isLast: Boolean) {
+            val ctx = itemView.context
+            mainTv.text = candidate.text
+            mainTv.setTypeface(null, if (isFirst && !grid) Typeface.BOLD else Typeface.NORMAL)
+
+            if (candidate.hint.isNotEmpty()) {
+                hintTv.text = candidate.hint
+                hintTv.visibility = View.VISIBLE
+            } else {
+                hintTv.visibility = View.GONE
+            }
+
+            when (candidate.type) {
+                CandidateType.ENGLISH_WORD -> {
+                    bubble?.setBackgroundResource(R.drawable.bg_candidate_english)
+                    mainTv.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                    hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                }
+                CandidateType.EN_TO_ZH -> {
+                    bubble?.setBackgroundResource(R.drawable.bg_candidate_en_zh)
+                    mainTv.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                    hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.cand_en_zh_hint))
+                }
+                CandidateType.CANGJIE_EXACT,
+                CandidateType.CANGJIE_PREFIX -> {
+                    if (grid) {
+                        bubble?.setBackgroundResource(R.drawable.bg_key_normal)
+                    } else {
+                        bubble?.background = null
+                    }
+                    mainTv.setTextColor(
+                        ContextCompat.getColor(
+                            ctx,
+                            if (isFirst && !grid) R.color.accent_blue else R.color.text_primary
+                        )
+                    )
+                    hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.text_hint))
+                }
+            }
+
+            divider?.visibility = if (isLast || candidate.type == CandidateType.ENGLISH_WORD || candidate.type == CandidateType.EN_TO_ZH) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
+
+            itemView.setOnClickListener { onCandidateClick(candidate) }
+        }
+    }
+}
