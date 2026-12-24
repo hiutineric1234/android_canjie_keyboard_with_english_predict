@@ -1606,21 +1606,22 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         for (suggestion in suggestions) {
             suggestion.inflate(
                 this,
-                Size(ViewGroup.LayoutParams.WRAP_CONTENT, maxHeight),
+                Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
                 mainExecutor
             ) { contentView ->
                 if (seq != autofillResponseSeq || contentView == null) return@inflate
                 contentView.isZOrderedOnTop = true
-                val lp = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    maxHeight
-                ).apply {
+                val existingLp = contentView.layoutParams
+                val chipW = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                val chipH = existingLp?.height?.takeIf { it > 0 } ?: maxHeight
+                val lp = LinearLayout.LayoutParams(chipW, chipH).apply {
                     marginEnd = endMargin
                 }
                 autofillChipContainer.addView(contentView, lp)
-                autofillChipContainer.requestLayout()
                 hasInlineAutofill = true
                 refreshTopBarState()
+                autofillChipContainer.requestLayout()
+                (autofillChipContainer.parent as? View)?.requestLayout()
             }
         }
         return true
@@ -1940,6 +1941,39 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             toolbarMiddleContainer.addView(View(keyboardContext).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 4f)
             })
+            return
+        }
+
+        if (quickPasteVisible) {
+            btnQuickPasteChip.layoutParams = LinearLayout.LayoutParams(
+                0,
+                keyboardBuilder.dp(32f),
+                4.3f,
+            ).apply {
+                marginStart = keyboardBuilder.dp(4f)
+                marginEnd = keyboardBuilder.dp(2f)
+            }
+            toolbarMiddleContainer.addView(btnQuickPasteChip)
+            val dismissBtn = ImageButton(keyboardContext).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f)
+                val outVal = TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
+                setBackgroundResource(outVal.resourceId)
+                setImageResource(R.drawable.ic_close)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val dp10 = keyboardBuilder.dp(10f)
+                setPadding(dp6, dp10, dp6, dp10)
+                setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
+                contentDescription = "關閉快速貼上"
+                setOnClickListener {
+                    onKeyPressFeedback()
+                    clipboardTracker.getQuickPasteCandidate()?.let {
+                        clipboardTracker.markQuickPasteUsed(it.item.id)
+                    }
+                    refreshQuickPasteChip()
+                }
+            }
+            toolbarMiddleContainer.addView(dismissBtn)
             return
         }
 
