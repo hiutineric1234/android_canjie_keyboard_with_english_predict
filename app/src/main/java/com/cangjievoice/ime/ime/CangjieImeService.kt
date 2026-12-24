@@ -74,6 +74,7 @@ import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
 import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
 import kotlin.math.hypot
+import com.cangjievoice.ime.voice.VoiceConfig
 import com.cangjievoice.ime.voice.VoiceLanguage
 import com.cangjievoice.ime.voice.VoicePermissionActivity
 import com.cangjievoice.ime.voice.VoiceState
@@ -98,6 +99,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var voiceController: VoiceTypingController
     private lateinit var handwritingRecognizer: HandwritingRecognizer
     private lateinit var keyboardBuilder: KeyboardViewBuilder
+    private lateinit var currentSkin: KeyboardSkin
     private var keyboardContext: Context = this
     private var appliedStyle = KeyboardStyle.CLASSIC
     private var appliedNightMode = -1
@@ -187,8 +189,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var privacy = InputPrivacy.PRIVATE
     private val privateField get() = privacy != InputPrivacy.NORMAL
     private val passwordField get() = privacy == InputPrivacy.PASSWORD
-    private val allowTools get() = !privateField && !offlineBuild
-    private val allowClipboard get() = allowTools && prefs.clipboardEnabled
+    private val allowTools get() = !passwordField && !offlineBuild
+    private val allowClipboard get() = !privateField && !offlineBuild && prefs.clipboardEnabled
     private var predictionJob: Job? = null
     private var predictionSeed: String? = null
     private var showingPredictions = false
@@ -197,6 +199,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var isVoiceActive = false
     private var isHandwritingActive = false
     private var voicePartialText = ""
+    private var consecutiveSilentTimeouts = 0
     private var activeVoiceLang: VoiceLanguage = VoiceLanguage.CANTONESE_HK
     private var currentEditorInfo: EditorInfo? = null
 
@@ -232,6 +235,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
                 override fun onPartialResult(text: String) {
                     if (!isVoiceActive) return
+                    consecutiveSilentTimeouts = 0
                     val output = maybeConvertVoiceText(text)
                     voicePartialText = output
                     tvVoiceStatus.text = output
@@ -239,13 +243,21 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     currentInputConnection?.setComposingText(output, 1)
                 }
 
-                override fun onFinalResult(text: String) {
+                override fun onFinalResult(text: String, sessionEnded: Boolean) {
                     if (!isVoiceActive) return
+                    consecutiveSilentTimeouts = 0
                     voicePartialText = ""
                     val committed = formatVoiceCommit(maybeConvertVoiceText(text))
                     currentInputConnection?.commitText(committed, 1)
                     tvVoiceStatus.text = listeningPrompt()
-                    scheduleContinuousVoiceRestart()
+                    if (sessionEnded) {
+                        scheduleContinuousVoiceRestart()
+                    }
+                }
+
+                override fun onSessionEnded() {
+                    if (!isVoiceActive) return
+                    scheduleContinuousVoiceRestart(delayMs = 60L)
                 }
 
                 override fun onError(errorCode: Int, message: String) {
@@ -254,8 +266,18 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         errorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     ) {
                         clearVoiceComposing()
-                        tvVoiceStatus.text = message
-                        stopVoiceTyping(keepStatusBriefly = true)
+                        if (consecutiveSilentTimeouts < VoiceConfig.MAX_SILENT_RETRIES) {
+                            consecutiveSilentTimeouts++
+                            tvVoiceStatus.text = if (activeVoiceLang == VoiceLanguage.ENGLISH_US) {
+                                "Listening…"
+                            } else {
+                                "繼續聆聽…"
+                            }
+                            scheduleContinuousVoiceRestart(delayMs = 80L)
+                        } else {
+                            tvVoiceStatus.text = message
+                            stopVoiceTyping(keepStatusBriefly = true)
+                        }
                     } else {
                         clearVoiceComposing()
                         tvVoiceStatus.text = message
@@ -290,6 +312,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         appliedStyle = prefs.keyboardStyle
         val skin = KeyboardSkin(keyboardContext, appliedStyle)
+        currentSkin = skin
         keyboardBuilder = KeyboardViewBuilder(keyboardContext, this, skin)
         val view = LayoutInflater.from(keyboardContext).inflate(R.layout.ime_root, null)
         skin.applyToKeyboard(view)
@@ -497,7 +520,16 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         view.findViewById<TextView>(R.id.btnHwClear).setOnClickListener {
             onKeyPressFeedback()
-            clearHandwritingStroke()
+            if (!currentMode.isChinese) {
+                val zh = prefs.enabledModes.firstOrNull { it == prefs.defaultChineseMode }
+                    ?: prefs.enabledModes.firstOrNull { it.isChinese }
+                    ?: InputMode.CANGJIE_3
+                currentMode = zh
+                prefs.lastActiveMode = zh
+            }
+            currentPage = KeyboardPage.ALPHA
+            showKeyboardTray()
+            rebuildKeyboard()
         }
 
         view.findViewById<TextView>(R.id.btnHwComma).setOnClickListener {
@@ -592,8 +624,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
             btnVoiceLangChip.text = voiceChipLabel(activeVoiceLang)
             tvVoiceStatus.text = listeningPrompt()
+            consecutiveSilentTimeouts = 0
             cancelScheduledVoiceRestart()
-            voiceController.start(activeVoiceLang.tag)
+            startVoiceRecognitionSession()
         }
 
         btnExpandCandidates.setOnClickListener {
@@ -634,7 +667,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         dismissPredictions()
         queryJob?.cancel()
-        if (privateField || offlineBuild) {
+        if (passwordField || offlineBuild) {
             window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -688,12 +721,31 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        if (allowClipboard) clipboardTracker.start()
+        if (allowClipboard) {
+            clipboardTracker.start()
+            clipboardTracker.captureCurrentClip()
+            mainHandler.postDelayed({
+                if (allowClipboard) {
+                    clipboardTracker.captureCurrentClip()
+                    refreshClipboardUi()
+                    refreshQuickPasteChip()
+                }
+            }, 120L)
+        }
         refreshClipboardUi()
         updateAutoCapitalization()
         refreshTopBarState()
         rebuildKeyboard()
         refreshNumpadCalculator()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (allowClipboard) {
+            clipboardTracker.captureCurrentClip()
+            refreshClipboardUi()
+            refreshQuickPasteChip()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -1217,17 +1269,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private fun updateLookupBoxUi() {
         if (rootView == null || !::lookupBoxContainer.isInitialized) return
         val useCj5 = currentMode == InputMode.CANGJIE_5
-        if (isLookupOnlyMode) {
-            lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card_pinned)
-            tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip_active)
-            tvLookupBadge.setTextColor(ContextCompat.getColor(keyboardContext, R.color.chip_active_text))
-            tvLookupBadge.text = "查碼中"
-        } else {
-            lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card)
-            tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip)
-            tvLookupBadge.setTextColor(ContextCompat.getColor(keyboardContext, R.color.chip_text))
-            tvLookupBadge.text = "查碼"
-        }
+        currentSkin.applyCard(lookupBoxContainer, highlighted = isLookupOnlyMode)
+        currentSkin.applyChip(tvLookupBadge, active = isLookupOnlyMode)
+        tvLookupBadge.text = if (isLookupOnlyMode) "查碼中" else "查碼"
 
         val query = lookupBuffer.toString()
         if (query.isNotEmpty() && dbReady) {
@@ -1349,11 +1393,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         isVoiceActive = true
         voicePartialText = ""
+        consecutiveSilentTimeouts = 0
         btnVoiceLangChip.text = voiceChipLabel(activeVoiceLang)
         tvVoiceStatus.text = listeningPrompt()
         refreshTopBarState()
         startMicPulse()
-        voiceController.start(activeVoiceLang.tag)
+        startVoiceRecognitionSession()
     }
 
     private fun stopVoiceTyping(keepStatusBriefly: Boolean) {
@@ -1411,15 +1456,22 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    private fun scheduleContinuousVoiceRestart() {
+    private fun startVoiceRecognitionSession() {
+        voiceController.start(
+            activeVoiceLang.tag,
+            VoiceConfig.allowedSwitchLanguages(activeVoiceLang.tag, prefs.defaultChineseVoice.tag),
+        )
+    }
+
+    private fun scheduleContinuousVoiceRestart(delayMs: Long = 60L) {
         cancelScheduledVoiceRestart()
         val runnable = Runnable {
             if (isVoiceActive) {
-                voiceController.start(activeVoiceLang.tag)
+                startVoiceRecognitionSession()
             }
         }
         voiceRestartRunnable = runnable
-        mainHandler.postDelayed(runnable, 180L)
+        mainHandler.postDelayed(runnable, delayMs)
     }
 
     private fun cancelScheduledVoiceRestart() {
@@ -1558,6 +1610,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 mainExecutor
             ) { contentView ->
                 if (seq != autofillResponseSeq || contentView == null) return@inflate
+                contentView.isZOrderedOnTop = true
                 val lp = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     maxHeight
@@ -1565,6 +1618,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     marginEnd = endMargin
                 }
                 autofillChipContainer.addView(contentView, lp)
+                autofillChipContainer.requestLayout()
                 hasInlineAutofill = true
                 refreshTopBarState()
             }
@@ -1589,6 +1643,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             } else {
                 val snippet = candidate.item.text.replace('\n', ' ').trim()
                 "📋 $snippet"
+            }
+            if (::currentSkin.isInitialized) {
+                currentSkin.applyChip(btnQuickPasteChip, active = false)
             }
             btnQuickPasteChip.visibility = View.VISIBLE
         } else {

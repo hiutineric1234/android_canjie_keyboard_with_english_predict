@@ -504,6 +504,7 @@
             </LinearLayout>
 
             <FrameLayout
+                android:id="@+id/handwritingCanvasContainer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_marginVertical="4dp"
@@ -530,7 +531,7 @@
                     android:layout_weight="1.1"
                     android:background="@drawable/bg_key_action"
                     android:gravity="center"
-                    android:text="清除"
+                    android:text="倉頡"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />

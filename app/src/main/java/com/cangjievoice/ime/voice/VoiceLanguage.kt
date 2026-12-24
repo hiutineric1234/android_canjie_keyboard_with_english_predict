@@ -27,3 +27,22 @@ enum class VoiceLanguage(
             entries.firstOrNull { it.tag == tag } ?: AUTO
     }
 }
+
+object VoiceConfig {
+    const val COMPLETE_SILENCE_MS = 2500L
+    const val POSSIBLY_COMPLETE_SILENCE_MS = 1800L
+    const val MIN_SPEECH_LENGTH_MS = 3000L
+    const val MAX_SILENT_RETRIES = 1
+
+    fun allowedSwitchLanguages(
+        primaryLocale: String,
+        fallbackChineseLocale: String,
+    ): ArrayList<String> {
+        val secondary = if (primaryLocale == VoiceLanguage.ENGLISH_US.tag) {
+            fallbackChineseLocale
+        } else {
+            VoiceLanguage.ENGLISH_US.tag
+        }
+        return ArrayList(listOf(primaryLocale, secondary).distinct())
+    }
+}

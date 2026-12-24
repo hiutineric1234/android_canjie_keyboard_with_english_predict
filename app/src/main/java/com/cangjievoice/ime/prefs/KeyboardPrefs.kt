@@ -100,7 +100,7 @@ class KeyboardPrefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_RECENT_EMOJIS, value.joinToString("\u001F")).apply()
 
     var clipboardEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, false)
+        get() = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_CLIPBOARD_ENABLED, value).apply()
 
     var enabledModes: List<InputMode>

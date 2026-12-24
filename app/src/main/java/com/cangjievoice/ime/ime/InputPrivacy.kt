@@ -23,7 +23,6 @@ internal enum class InputPrivacy {
                 password -> PASSWORD
                 type == InputType.TYPE_NULL -> PRIVATE
                 options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 -> PRIVATE
-                type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 -> PRIVATE
                 else -> NORMAL
             }
         }

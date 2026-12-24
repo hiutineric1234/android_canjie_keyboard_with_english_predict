@@ -31,6 +31,73 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
         else ColorUtils.blendARGB(normal, primary, 0.72f)
     val suggestionText = if (style == KeyboardStyle.CLASSIC) context.getColor(R.color.accent_soft_text)
         else primary
+    val onAccent: Int = if (style == KeyboardStyle.CLASSIC) {
+        context.getColor(R.color.chip_active_text)
+    } else if (ColorUtils.calculateLuminance(accent) > 0.45) {
+        context.getColor(android.R.color.black)
+    } else {
+        context.getColor(android.R.color.white)
+    }
+
+    private fun styleRadiusDp(): Float = when (style) {
+        KeyboardStyle.JADE -> 18f
+        KeyboardStyle.SAKURA -> 9f
+        else -> 6f
+    }
+
+    fun applyCard(view: View, highlighted: Boolean = false) {
+        if (style == KeyboardStyle.CLASSIC) {
+            view.setBackgroundResource(if (highlighted) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
+            return
+        }
+        view.background = GradientDrawable().apply {
+            cornerRadius = density * styleRadiusDp()
+            setColor(
+                when {
+                    highlighted -> ColorUtils.blendARGB(action, accent, 0.22f)
+                    style == KeyboardStyle.AMBER -> ColorUtils.blendARGB(background, action, 0.45f)
+                    else -> normal
+                }
+            )
+            when {
+                highlighted -> setStroke((1.5f * density).toInt().coerceAtLeast(1), accent)
+                style == KeyboardStyle.SAKURA -> setStroke(
+                    density.toInt().coerceAtLeast(1),
+                    ColorUtils.blendARGB(normal, accent, 0.42f),
+                )
+            }
+        }
+    }
+
+    fun applyChip(view: android.widget.TextView, active: Boolean) {
+        if (style == KeyboardStyle.CLASSIC) {
+            view.setBackgroundResource(if (active) R.drawable.bg_toolbar_chip_active else R.drawable.bg_toolbar_chip)
+            view.setTextColor(view.context.getColor(if (active) R.color.chip_active_text else R.color.chip_text))
+            return
+        }
+        view.background = GradientDrawable().apply {
+            cornerRadius = density * styleRadiusDp().coerceAtMost(13f)
+            setColor(if (active) accent else action)
+        }
+        view.setTextColor(if (active) onAccent else primary)
+    }
+
+    fun applyHandwriting(root: View) {
+        root.findViewById<View>(R.id.handwritingCanvasContainer)?.let { applyCard(it, highlighted = false) }
+        root.findViewById<com.cangjievoice.ime.handwriting.HandwritingCanvasView>(R.id.handwritingCanvas)
+            ?.applyStyle(primary, ColorUtils.blendARGB(normal, accent, 0.35f))
+        root.findViewById<View>(R.id.lookupBoxContainer)?.let { applyCard(it, highlighted = false) }
+        root.findViewById<android.widget.TextView>(R.id.tvLookupBadge)?.let { applyChip(it, active = false) }
+        root.findViewById<android.widget.TextView>(R.id.btnHandwritingRetry)?.let { applyChip(it, active = true) }
+        for (id in listOf(R.id.btnHwClear, R.id.btnHwComma, R.id.btnHwPeriod, R.id.btnHwBackspace)) {
+            root.findViewById<View>(id)?.let { applyKey(it, R.drawable.bg_key_action) }
+        }
+        root.findViewById<View>(R.id.btnHwSpace)?.let { applyKey(it, R.drawable.bg_key_space) }
+        root.findViewById<android.widget.ImageButton>(R.id.btnHwEnter)?.let {
+            applyKey(it, R.drawable.bg_key_enter)
+            it.setColorFilter(onAccent)
+        }
+    }
 
     fun applySuggestion(view: View) {
         if (style == KeyboardStyle.CLASSIC) {
@@ -54,6 +121,7 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
             R.id.imeContent, R.id.topStripContainer, R.id.quickPunctBar, R.id.numpadCalcBar,
             R.id.toolsPanel, R.id.handwritingPanel, R.id.candidateGridOverlay, R.id.clipboardPanel, R.id.emojiPanel,
         )) root.findViewById<View>(id).setBackgroundColor(background)
+        applyHandwriting(root)
     }
 
     fun applyKey(view: View, @DrawableRes key: Int) {
@@ -67,11 +135,7 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
             R.drawable.bg_key_action_active -> ColorUtils.blendARGB(action, accent, 0.25f)
             else -> action
         }
-        val radius = when (style) {
-            KeyboardStyle.JADE -> 18f
-            KeyboardStyle.SAKURA -> 9f
-            else -> 6f
-        }
+        val radius = styleRadiusDp()
         fun shape(pressed: Boolean) = GradientDrawable().apply {
             cornerRadius = density * radius
             val tint = if (key == R.drawable.bg_key_enter) background else accent

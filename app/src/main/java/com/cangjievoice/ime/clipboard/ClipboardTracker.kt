@@ -25,6 +25,8 @@ class ClipboardTracker(
     // NEVER saved into ClipboardHistoryStore or SharedPreferences.
     private var transientSensitiveClip: ClipboardItem? = null
     private var nextSensitiveId: Long = -100L
+    private var lastConsumedSensitiveTimestamp: Long = -1L
+    private var lastCapturedSensitiveTimestamp: Long = -1L
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         val hadSensitiveClip = transientSensitiveClip != null
@@ -42,6 +44,7 @@ class ClipboardTracker(
             } catch (_: Exception) {
             }
         }
+        captureCurrentClip()
     }
 
     fun stop() {
@@ -56,7 +59,7 @@ class ClipboardTracker(
     }
 
     fun captureCurrentClip() {
-        if (!listenerRegistered || !prefs.clipboardEnabled) return
+        if (!prefs.clipboardEnabled) return
         val cm = manager ?: return
         val clip = try {
             cm.primaryClip
@@ -65,14 +68,24 @@ class ClipboardTracker(
         } ?: return
 
         if (clip.itemCount <= 0) return
+        val now = System.currentTimeMillis()
+        val clipTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && clip.description.timestamp > 0L) {
+            clip.description.timestamp
+        } else {
+            now
+        }
         if (isSensitive(clip.description)) {
-            if (transientSensitiveClip == null) {
+            if (clipTime != lastConsumedSensitiveTimestamp &&
+                clipTime != lastCapturedSensitiveTimestamp &&
+                (now - clipTime) <= SENSITIVE_PASTE_TTL_MS
+            ) {
                 transientSensitiveClip = ClipboardItem(
                     id = nextSensitiveId--,
                     text = "",
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = clipTime,
                     isPinned = false,
                 )
+                lastCapturedSensitiveTimestamp = clipTime
                 onHistoryUpdated()
             }
             return
@@ -86,12 +99,20 @@ class ClipboardTracker(
 
         if (text.isBlank()) return
 
+        val clipped = text.take(ClipboardHistoryStore.MAX_ITEM_LENGTH)
         val existingLatest = store.latestItem()
-        if (existingLatest != null && existingLatest.text == text.take(ClipboardHistoryStore.MAX_ITEM_LENGTH)) {
+        if (existingLatest != null && existingLatest.text == clipped) {
+            if (clipTime > existingLatest.timestamp) {
+                store.add(text, clipTime)
+                lastConsumedQuickPasteId = -1L
+                persist()
+                onHistoryUpdated()
+            }
             return
         }
 
-        store.add(text, System.currentTimeMillis())
+        store.add(text, clipTime)
+        lastConsumedQuickPasteId = -1L
         persist()
         onHistoryUpdated()
     }
@@ -105,14 +126,14 @@ class ClipboardTracker(
     }
 
     fun getItems(): List<ClipboardItem> =
-        if (listenerRegistered && prefs.clipboardEnabled) store.getAll() else emptyList()
+        if (prefs.clipboardEnabled) store.getAll() else emptyList()
 
     /**
      * Returns either a fresh sensitive clip (60s TTL, masked, memory-only) or a fresh normal clip
      * (3m TTL) for Gboard's 1-tap quick-paste pill in the idle top strip, preferring whichever is newer.
      */
     fun getQuickPasteCandidate(nowMs: Long = System.currentTimeMillis()): QuickPasteCandidate? {
-        if (!listenerRegistered || !prefs.clipboardEnabled) return null
+        if (!prefs.clipboardEnabled) return null
 
         val sensitive = transientSensitiveClip?.takeIf {
             it.id != lastConsumedQuickPasteId && (nowMs - it.timestamp) <= SENSITIVE_PASTE_TTL_MS
@@ -138,6 +159,7 @@ class ClipboardTracker(
     fun markQuickPasteUsed(id: Long) {
         lastConsumedQuickPasteId = id
         if (transientSensitiveClip?.id == id) {
+            lastConsumedSensitiveTimestamp = transientSensitiveClip!!.timestamp
             transientSensitiveClip = null
         }
     }

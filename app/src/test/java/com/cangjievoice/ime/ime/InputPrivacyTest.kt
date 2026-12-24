@@ -30,7 +30,7 @@ class InputPrivacyTest {
     fun privateEditorRequestsAndOrdinaryFields() {
         val text = InputType.TYPE_CLASS_TEXT
         assertEquals(InputPrivacy.PRIVATE, InputPrivacy.classify(text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
-        assertEquals(InputPrivacy.PRIVATE, InputPrivacy.classify(text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0))
+        assertEquals(InputPrivacy.NORMAL, InputPrivacy.classify(text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0))
         assertEquals(InputPrivacy.PRIVATE, InputPrivacy.classify(InputType.TYPE_NULL, 0))
         assertEquals(InputPrivacy.NORMAL, InputPrivacy.classify(text, 0))
     }

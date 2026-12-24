@@ -58,6 +58,12 @@ class HandwritingCanvasView @JvmOverloads constructor(
 
     fun hasStrokes(): Boolean = strokeCount > 0
 
+    fun applyStyle(strokeColor: Int, guideColor: Int) {
+        strokePaint.color = strokeColor
+        guidePaint.color = guideColor
+        invalidate()
+    }
+
     fun clear() {
         mainHandler.removeCallbacks(recognizeRunnable)
         displayPath.reset()
