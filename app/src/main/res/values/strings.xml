@@ -5,4 +5,7 @@
     <string name="subtype_zh_hk">倉頡 / 速成 (繁體中文·香港)</string>
     <string name="subtype_zh_tw">倉頡五代 (繁體中文·台灣)</string>
     <string name="subtype_en_us">English (US)</string>
+    <string name="masked_clip">🔒  **********</string>
+    <string name="paste_masked_clip">貼上目前剪貼簿的隱藏內容</string>
+    <string name="masked_clip_action">點按貼上 · 不儲存</string>
 </resources>

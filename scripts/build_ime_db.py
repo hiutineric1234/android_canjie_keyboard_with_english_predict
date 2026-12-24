@@ -8,6 +8,7 @@ Otherwise downloads them into scripts/raw/.
 
 Tables:
   - db_meta(key, value)
+  - predictions(prefix, choices)
   - cangjie3(code, ch, score, is_primary, ord)
   - cangjie5(code, ch, score, is_primary, ord)
   - quick(code, ch, score, ord)                [derived from cangjie3: first+last]
@@ -22,6 +23,8 @@ import re
 import sqlite3
 import time
 import urllib.request
+
+from build_predictions import build_predictions
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SCRIPT_DIR)
@@ -837,7 +840,6 @@ def build():
         """
     )
 
-    cur.execute("INSERT INTO db_meta (key, value) VALUES ('version', '2')")
     cur.executemany(
         "INSERT INTO cangjie3 (code, ch, score, is_primary, ord) VALUES (?, ?, ?, ?, ?)",
         cj3_rows,
@@ -877,6 +879,7 @@ def build():
         """
     )
 
+    build_predictions(conn)
     conn.commit()
     cur.execute("VACUUM;")
     conn.close()

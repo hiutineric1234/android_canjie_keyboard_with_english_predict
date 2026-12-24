@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import android.graphics.Typeface
-import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -41,9 +40,7 @@ import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
-import androidx.autofill.inline.common.ImageViewStyle
 import androidx.autofill.inline.common.TextViewStyle
-import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -53,6 +50,7 @@ import com.cangjievoice.ime.R
 import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.clipboard.ClipboardAdapter
 import com.cangjievoice.ime.clipboard.ClipboardItem
+import com.cangjievoice.ime.clipboard.ClipboardPolicy
 import com.cangjievoice.ime.clipboard.ClipboardTracker
 import com.cangjievoice.ime.emoji.EmojiAdapter
 import com.cangjievoice.ime.emoji.EmojiCategory
@@ -65,6 +63,7 @@ import com.cangjievoice.ime.engine.CapitalizeMode
 import com.cangjievoice.ime.engine.ImeEngine
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.engine.QueryOptions
+import com.cangjievoice.ime.engine.PREDICTION_CONTEXT
 import com.cangjievoice.ime.handwriting.HandwritingCanvasView
 import com.cangjievoice.ime.handwriting.HandwritingRecognizer
 import com.cangjievoice.ime.prefs.EnabledModesHelper
@@ -145,6 +144,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var btnVoiceLangChip: TextView
     private lateinit var tvVoiceStatus: TextView
     private lateinit var btnMicActive: ImageButton
+    private lateinit var btnMaskedClip: View
     private lateinit var tvClipboardEmpty: TextView
     private lateinit var tvEmojiEmpty: TextView
     private var micPulseAnimator: AnimatorSet? = null
@@ -199,6 +199,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var isVoiceActive = false
     private var isHandwritingActive = false
     private var voicePartialText = ""
+    private var basicVoiceMode = false
     private var consecutiveSilentTimeouts = 0
     private var activeVoiceLang: VoiceLanguage = VoiceLanguage.CANTONESE_HK
     private var currentEditorInfo: EditorInfo? = null
@@ -262,7 +263,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
                 override fun onError(errorCode: Int, message: String) {
                     if (!isVoiceActive) return
-                    if (errorCode == SpeechRecognizer.ERROR_NO_MATCH ||
+                    if (VoiceConfig.retryBasic(errorCode, basicVoiceMode)) {
+                        basicVoiceMode = true
+                        clearVoiceComposing()
+                        tvVoiceStatus.text = "切換至單語辨識…"
+                        scheduleContinuousVoiceRestart(delayMs = 350L)
+                    } else if (errorCode == SpeechRecognizer.ERROR_NO_MATCH ||
                         errorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     ) {
                         clearVoiceComposing()
@@ -381,6 +387,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         tvVoiceStatus = view.findViewById(R.id.tvVoiceStatus)
         btnMicActive = view.findViewById(R.id.btnMicActive)
         tvClipboardEmpty = view.findViewById(R.id.tvClipboardEmpty)
+        btnMaskedClip = view.findViewById(R.id.btnMaskedClip)
+        btnMaskedClip.setOnClickListener { button ->
+            val timestamp = button.tag as? Long ?: return@setOnClickListener
+            onKeyPressFeedback()
+            pasteMaskedClip(timestamp)
+        }
         tvEmojiEmpty = view.findViewById(R.id.tvEmojiEmpty)
 
         emojiTabs = listOf(
@@ -399,9 +411,19 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnLookupClear = view.findViewById(R.id.btnLookupClear)
         btnHandwritingRetry = view.findViewById(R.id.btnHandwritingRetry)
 
-        handwritingCanvas.onInkReady = { ink ->
+        val canvas = handwritingCanvas
+        canvas.onStrokeStarted = {
+            currentCandidates = emptyList()
+            stripCandidateAdapter.submitList(emptyList())
+            gridCandidateAdapter.submitList(emptyList())
+            btnExpandCandidates.visibility = View.INVISIBLE
+        }
+        canvas.onInkReady = { ink ->
+            val revision = canvas.revision
+            fun currentInk() = canvas === handwritingCanvas && isHandwritingActive &&
+                revision == canvas.revision && canvas.hasStrokes()
             handwritingRecognizer.recognize(ink) { texts ->
-                if (!isHandwritingActive || !handwritingCanvas.hasStrokes()) return@recognize
+                if (!currentInk()) return@recognize
                 val simplified = prefs.simplifiedOutputEnabled
                 val useCj5 = currentMode == InputMode.CANGJIE_5
                 serviceScope.launch {
@@ -412,7 +434,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                             Candidate(text = out, type = CandidateType.CANGJIE_EXACT, hint = hint)
                         }.distinctBy { it.text }
                     }
-                    if (!isHandwritingActive || !handwritingCanvas.hasStrokes()) return@launch
+                    if (!currentInk()) return@launch
                     currentCandidates = mapped
                     tvComposing.text = if (isLookupOnlyMode) "查碼" else "手寫"
                     stripCandidateAdapter.submitList(mapped)
@@ -421,6 +443,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         val formatted = withContext(Dispatchers.IO) {
                             engine.reverseLookupFormatted(mapped.first().text, useCj5)
                         }
+                        if (!currentInk()) return@launch
                         if (formatted.isNotEmpty()) {
                             tvLookupInput.text = formatted
                             tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
@@ -586,12 +609,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         btnQuickPasteChip.setOnClickListener {
-            val candidate = clipboardTracker.getQuickPasteCandidate() ?: return@setOnClickListener
+            if (!allowClipboard) return@setOnClickListener
+            val candidate = clipboardTracker.getQuickPasteCandidate()
+            if (candidate == null || candidate != btnQuickPasteChip.tag) {
+                refreshQuickPasteChip()
+                return@setOnClickListener
+            }
             onKeyPressFeedback()
             if (candidate.isSensitive) {
-                currentInputConnection?.performContextMenuAction(android.R.id.paste)
-                clipboardTracker.markQuickPasteUsed(candidate.item.id)
-                refreshQuickPasteChip()
+                pasteMaskedClip(candidate.item.timestamp)
             } else {
                 pasteClipboardItem(candidate.item)
             }
@@ -622,6 +648,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 VoiceLanguage.MANDARIN_TW -> VoiceLanguage.ENGLISH_US
                 else -> VoiceLanguage.CANTONESE_HK
             }
+            clearVoiceComposing()
+            basicVoiceMode = false
             btnVoiceLangChip.text = voiceChipLabel(activeVoiceLang)
             tvVoiceStatus.text = listeningPrompt()
             consecutiveSilentTimeouts = 0
@@ -656,11 +684,31 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private fun resetEditorTools() {
+        mainHandler.removeCallbacksAndMessages(null)
+        clipboardTracker.stop()
+        if (::btnMaskedClip.isInitialized) {
+            btnMaskedClip.tag = null
+            btnMaskedClip.visibility = View.GONE
+        }
+        if (::btnQuickPasteChip.isInitialized) {
+            btnQuickPasteChip.tag = null
+            btnQuickPasteChip.text = ""
+            btnQuickPasteChip.visibility = View.GONE
+        }
+        if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
+        lookupBuffer.setLength(0)
+        isHandwritingActive = false
+        isLookupOnlyMode = false
+        if (::handwritingCanvas.isInitialized) handwritingCanvas.clear()
+        if (::tvLookupInput.isInitialized) tvLookupInput.text = ""
+    }
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         cancelToolDrag()
         privacy = InputPrivacy.classify(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0)
-        clipboardTracker.stop()
+        resetEditorTools()
         if (isVoiceActive) {
             voicePartialText = ""
             stopVoiceTyping(keepStatusBriefly = false)
@@ -723,14 +771,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         if (allowClipboard) {
             clipboardTracker.start()
-            clipboardTracker.captureCurrentClip()
-            mainHandler.postDelayed({
-                if (allowClipboard) {
-                    clipboardTracker.captureCurrentClip()
-                    refreshClipboardUi()
-                    refreshQuickPasteChip()
-                }
-            }, 120L)
         }
         refreshClipboardUi()
         updateAutoCapitalization()
@@ -751,7 +791,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     override fun onFinishInputView(finishingInput: Boolean) {
         cancelToolDrag()
         dismissPredictions()
-        clipboardTracker.stop()
+        resetEditorTools()
         clearAutofillStrip()
         super.onFinishInputView(finishingInput)
         if (::keyboardBuilder.isInitialized) {
@@ -773,6 +813,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             keyboardBuilder.dismissPopups()
         }
         clipboardTracker.stop()
+        mainHandler.removeCallbacksAndMessages(null)
         voiceController.destroy()
         handwritingRecognizer.close()
         serviceScope.cancel()
@@ -846,7 +887,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         if (composingBuffer.isNotEmpty()) {
-            commitFirstOrRaw()
+            if (currentMode.isChinese) commitFirstOrRaw() else commitRawComposing()
             dismissPredictions()
         }
         if (text == "=" && currentPage == KeyboardPage.NUMPAD && !privateField) {
@@ -923,7 +964,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         dismissPredictions()
         // Gboard double-space period shortcut in English mode
         val now = System.currentTimeMillis()
-        if (!privateField && !currentMode.isChinese && now - lastSpaceTapMs < 350L) {
+        if (!privateField && !currentMode.isChinese && !hasSelection && currentPage == KeyboardPage.ALPHA && now - lastSpaceTapMs < 350L) {
             val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
             if (before.endsWith(" ") && before.length >= 2 && before[before.length - 2].isLetterOrDigit()) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
@@ -1160,16 +1201,19 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun requestPredictions(seed: String) {
-        if (privateField || currentEditorInfo?.inputType?.and(InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return
+        val type = currentEditorInfo?.inputType ?: return
+        if (privateField || type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
+            type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return
         val connection = currentInputConnection ?: return
         val simplified = prefs.simplifiedOutputEnabled
         predictionSeed = seed
         predictionJob?.cancel()
         predictionJob = serviceScope.launch {
             val results = withContext(Dispatchers.IO) {
-                val context = connection.getTextBeforeCursor(3, 0)?.toString() ?: seed
-                if (context.endsWith(seed.takeLast(3))) engine.predictNext(context, simplified)
-                else emptyList()
+                val context = connection.getTextBeforeCursor(PREDICTION_CONTEXT, 0)?.toString() ?: seed
+                if (context.endsWith(seed.takeLast(PREDICTION_CONTEXT))) {
+                    engine.predictNext(context, simplified, limit = 12)
+                } else emptyList()
             }
             if (results.isEmpty()) {
                 dismissPredictions()
@@ -1301,6 +1345,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         currentCandidates = emptyList()
         stripCandidateAdapter.submitList(emptyList())
+        gridCandidateAdapter.submitList(emptyList())
         btnExpandCandidates.visibility = View.INVISIBLE
         refreshTopBarState()
     }
@@ -1392,6 +1437,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             else -> prefs.voiceLanguage
         }
         isVoiceActive = true
+        basicVoiceMode = false
         voicePartialText = ""
         consecutiveSilentTimeouts = 0
         btnVoiceLangChip.text = voiceChipLabel(activeVoiceLang)
@@ -1460,6 +1506,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         voiceController.start(
             activeVoiceLang.tag,
             VoiceConfig.allowedSwitchLanguages(activeVoiceLang.tag, prefs.defaultChineseVoice.tag),
+            basicMode = basicVoiceMode,
         )
     }
 
@@ -1467,6 +1514,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         cancelScheduledVoiceRestart()
         val runnable = Runnable {
             if (isVoiceActive) {
+                if (micPulseAnimator == null) startMicPulse()
                 startVoiceRecognitionSession()
             }
         }
@@ -1505,12 +1553,27 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     // --- Clipboard ---
 
+    private fun pasteMaskedClip(timestamp: Long) {
+        if (!allowClipboard) return
+        if (!clipboardTracker.canPasteMasked(timestamp)) {
+            clipboardTracker.captureCurrentClip()
+            refreshClipboardUi()
+            refreshQuickPasteChip()
+            return
+        }
+        if (composingBuffer.isNotEmpty()) commitRawComposing()
+        if (currentInputConnection?.performContextMenuAction(android.R.id.paste) != true) return
+        clipboardTracker.markQuickPasteUsed(-1L)
+        showKeyboardTray()
+        refreshQuickPasteChip()
+    }
+
     private fun pasteClipboardItem(item: ClipboardItem) {
         if (!allowClipboard) return
         if (composingBuffer.isNotEmpty()) {
             commitRawComposing()
         }
-        currentInputConnection?.commitText(item.text, 1)
+        if (currentInputConnection?.commitText(item.text, 1) != true) return
         clipboardTracker.markQuickPasteUsed(item.id)
         refreshQuickPasteChip()
         showKeyboardTray()
@@ -1518,9 +1581,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun refreshClipboardUi() {
         if (rootView == null || !::clipboardAdapter.isInitialized || !::tvClipboardEmpty.isInitialized) return
+        val masked = if (allowClipboard) clipboardTracker.maskedTimestamp() else null
+        btnMaskedClip.tag = masked
+        btnMaskedClip.visibility = if (masked != null) View.VISIBLE else View.GONE
         val items = clipboardTracker.getItems()
         clipboardAdapter.submitList(items)
-        tvClipboardEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        tvClipboardEmpty.visibility = if (masked == null && items.isEmpty()) View.VISIBLE else View.GONE
     }
 
     // --- Android 11+ Inline Autofill Suggestions (Bitwarden / Google Password Manager / OTP) ---
@@ -1532,28 +1598,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val maxHeight = (38 * density).toInt()
         val minWidth = (48 * density).toInt()
         val maxWidth = resources.displayMetrics.widthPixels.coerceAtLeast(minWidth)
-        val chipPadH = (10 * density).toInt()
 
         val isDark = desiredNightMode == Configuration.UI_MODE_NIGHT_YES
-        val chipBgRes = if (isDark) R.drawable.bg_autofill_chip_dark else R.drawable.bg_autofill_chip_light
         val textPrimary = if (isDark) 0xFFF1F3F5.toInt() else 0xFF1F2329.toInt()
         val textSecondary = if (isDark) 0xFFB0B7C3.toInt() else 0xFF5F6672.toInt()
 
         val styles = UiVersions.newStylesBuilder()
             .addStyle(
                 InlineSuggestionUi.newStyleBuilder()
-                    .setSingleIconChipStyle(
-                        ViewStyle.Builder()
-                            .setBackground(Icon.createWithResource(this, chipBgRes))
-                            .setPadding(chipPadH, 0, chipPadH, 0)
-                            .build()
-                    )
-                    .setChipStyle(
-                        ViewStyle.Builder()
-                            .setBackground(Icon.createWithResource(this, chipBgRes))
-                            .setPadding(chipPadH, 0, chipPadH, 0)
-                            .build()
-                    )
                     .setTitleStyle(
                         TextViewStyle.Builder()
                             .setTextColor(textPrimary)
@@ -1564,11 +1616,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         TextViewStyle.Builder()
                             .setTextColor(textSecondary)
                             .setTextSize(11f)
-                            .build()
-                    )
-                    .setStartIconStyle(
-                        ImageViewStyle.Builder()
-                            .setLayoutMargin(0, 0, (6 * density).toInt(), 0)
                             .build()
                     )
                     .build()
@@ -1616,11 +1663,18 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 val existingLp = contentView.layoutParams
                 val chipW = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
                 val chipH = existingLp?.height?.takeIf { it > 0 } ?: maxHeight
-                val lp = LinearLayout.LayoutParams(chipW, chipH).apply {
+                val host = FrameLayout(keyboardContext).apply {
+                    val dark = desiredNightMode == Configuration.UI_MODE_NIGHT_YES
+                    setBackgroundResource(if (dark) R.drawable.bg_autofill_chip_dark else R.drawable.bg_autofill_chip_light)
+                    val pad = (10 * density).toInt()
+                    setPadding(pad, 0, pad, 0)
+                    addView(contentView, FrameLayout.LayoutParams(chipW, chipH, Gravity.CENTER))
+                }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, maxHeight).apply {
                     marginStart = sideMargin
                     marginEnd = sideMargin
                 }
-                autofillChipContainer.addView(contentView, lp)
+                autofillChipContainer.addView(host, lp)
                 hasInlineAutofill = true
                 refreshTopBarState()
                 autofillChipContainer.requestLayout()
@@ -1638,12 +1692,20 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private val expireChip = Runnable { refreshQuickPasteChip() }
+
     private fun refreshQuickPasteChip() {
         if (rootView == null || !::btnQuickPasteChip.isInitialized || isToolDragging) return
         val candidate = if (allowClipboard) clipboardTracker.getQuickPasteCandidate() else null
+        btnQuickPasteChip.contentDescription =
+            if (candidate?.isSensitive == true) getString(R.string.paste_masked_clip) else null
         if (candidate != null && prefs.clipboardEnabled && !isVoiceActive && composingBuffer.isEmpty() && !hasInlineAutofill) {
+            btnQuickPasteChip.tag = candidate
+            mainHandler.removeCallbacks(expireChip)
+            val expires = candidate.item.timestamp + ClipboardPolicy.ttl(candidate.isSensitive)
+            mainHandler.postDelayed(expireChip, (expires - System.currentTimeMillis()).coerceAtLeast(1L))
             btnQuickPasteChip.text = if (candidate.isSensitive) {
-                "🔑 ••••••••"
+                getString(R.string.masked_clip)
             } else {
                 val snippet = candidate.item.text.replace('\n', ' ').trim()
                 "📋 $snippet"
@@ -1653,6 +1715,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
             btnQuickPasteChip.visibility = View.VISIBLE
         } else {
+            btnQuickPasteChip.tag = null
             btnQuickPasteChip.text = ""
             btnQuickPasteChip.visibility = View.GONE
         }

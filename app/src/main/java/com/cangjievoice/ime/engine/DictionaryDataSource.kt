@@ -20,12 +20,15 @@ data class EnZhRow(
     val score: Double,
 )
 
-internal const val PHRASE_SQL =
-    "SELECT trad FROM en_zh WHERE length(trad) BETWEEN 2 AND 4 " +
-        "GROUP BY trad ORDER BY MAX(score) DESC, trad"
+// One indexed read per prediction. Try longer matches before generic suffixes.
+internal const val PREDICTION_SQL =
+    "WITH keys_in_order(priority, exact_key, base_key) AS (VALUES (1,?,?), (2,?,?), (3,?,?), (4,?,?)) " +
+        "SELECT coalesce(e.choices, b.choices) FROM keys_in_order k " +
+        "JOIN predictions b ON b.prefix = k.base_key " +
+        "LEFT JOIN predictions e ON e.prefix = k.exact_key ORDER BY k.priority DESC"
 
 interface DictionaryDataSource {
-    fun loadChinesePhrases(): List<String>
+    fun queryContinuations(suffixes: Array<String>): List<String>
     fun queryCangjieExact(table: String, code: String, limit: Int): List<CangjieRow>
     fun queryCangjiePrefix(table: String, prefix: String, limit: Int): List<CangjieRow>
     fun queryCangjieWildcard(table: String, likePattern: String, limit: Int): List<CangjieRow>

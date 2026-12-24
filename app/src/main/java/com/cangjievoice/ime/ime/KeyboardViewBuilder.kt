@@ -116,6 +116,7 @@ class KeyboardViewBuilder(
     fun dp(value: Float): Int = (value * density).toInt()
 
     fun dismissPopups() {
+        handler.removeCallbacksAndMessages(null)
         previewPopup.dismiss()
         stopBackspaceRepeat()
     }
@@ -134,6 +135,7 @@ class KeyboardViewBuilder(
         numberRowHeightDp: Float = 41f,
         simpleLayout: Boolean = false,
     ) {
+        handler.removeCallbacksAndMessages(null)
         previewPopup.dismiss()
         stopBackspaceRepeat()
         alphaLetterViews.clear()

@@ -1,5 +1,6 @@
 package com.cangjievoice.ime.voice
 
+import android.speech.SpeechRecognizer
 import com.cangjievoice.ime.engine.InputMode
 
 enum class VoiceLanguage(
@@ -33,6 +34,14 @@ object VoiceConfig {
     const val POSSIBLY_COMPLETE_SILENCE_MS = 1800L
     const val MIN_SPEECH_LENGTH_MS = 3000L
     const val MAX_SILENT_RETRIES = 1
+
+    fun retryBasic(error: Int, alreadyBasic: Boolean): Boolean = !alreadyBasic && when (error) {
+        SpeechRecognizer.ERROR_CLIENT,
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> true
+        else -> false
+    }
 
     fun allowedSwitchLanguages(
         primaryLocale: String,

@@ -25,6 +25,9 @@ class HandwritingCanvasView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
+    var revision = 0L
+        private set
+    var onStrokeStarted: (() -> Unit)? = null
     var onInkReady: ((Ink) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
@@ -65,6 +68,7 @@ class HandwritingCanvasView @JvmOverloads constructor(
     }
 
     fun clear() {
+        revision++
         mainHandler.removeCallbacks(recognizeRunnable)
         displayPath.reset()
         inkBuilder = Ink.builder()
@@ -92,6 +96,8 @@ class HandwritingCanvasView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                revision++
+                onStrokeStarted?.invoke()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 mainHandler.removeCallbacks(recognizeRunnable)
                 displayPath.moveTo(x, y)

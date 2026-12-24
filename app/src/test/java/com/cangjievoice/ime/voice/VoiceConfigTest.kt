@@ -1,9 +1,23 @@
 package com.cangjievoice.ime.voice
 
+import android.speech.SpeechRecognizer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class VoiceConfigTest {
+    @Test
+    fun unsupportedFeaturesGetOnlyOneBasicRetry() {
+        for (error in listOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)) {
+            assertTrue(VoiceConfig.retryBasic(error, false))
+            assertFalse(VoiceConfig.retryBasic(error, true))
+        }
+        assertFalse(VoiceConfig.retryBasic(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, false))
+        assertFalse(VoiceConfig.retryBasic(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, false))
+    }
+
 
     @Test
     fun cantoneseSwitchesWithEnglish() {

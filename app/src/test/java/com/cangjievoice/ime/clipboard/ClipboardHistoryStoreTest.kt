@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipboardHistoryStoreTest {
+    @Test fun hideCommonVerificationCodes() {
+        for (s in listOf("1234", "123 456", "１２３４-５６７８", "驗證碼為 245618", "Your OTP is 7246")) assertTrue(ClipboardPolicy.looksLikeCode(s))
+        for (s in listOf("123", "abc1234", "123456789")) assertFalse(ClipboardPolicy.looksLikeCode(s))
+    }
+
+    @Test fun quickPasteExpiresAndRejectsFutureTimestamps() {
+        assertFalse(ClipboardPolicy.fresh(101, 100, false))
+        assertTrue(ClipboardPolicy.fresh(100, 60099, true))
+        assertFalse(ClipboardPolicy.fresh(100, 60100, true))
+        assertTrue(ClipboardPolicy.fresh(100, 60100, false))
+        assertFalse(ClipboardPolicy.fresh(100, 180100, false))
+    }
+
 
     @Test
     fun dedup_pin_clear_and_roundtrip() {

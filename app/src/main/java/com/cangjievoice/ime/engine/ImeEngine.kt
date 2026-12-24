@@ -83,11 +83,10 @@ class ImeEngine(
         return conv.toSimplified(text)
     }
 
-    // Build once on the lookup worker. No user text is stored in this index.
-    private val predictor by lazy { ChinesePredictor(dataSource.loadChinesePhrases(), ::toSimplified) }
+    private val predictor = ChinesePredictor(dataSource, ::toSimplified)
 
-    fun predictNext(context: String, simplified: Boolean = false): List<Candidate> =
-        predictor.predict(context, simplified)
+    fun predictNext(context: String, simplified: Boolean = false, limit: Int = 6): List<Candidate> =
+        predictor.predict(context, simplified, limit)
 
     fun query(
         rawInput: String,

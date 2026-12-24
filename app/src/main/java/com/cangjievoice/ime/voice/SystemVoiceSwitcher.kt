@@ -14,6 +14,10 @@ object SystemVoiceSwitcher {
         val imm = service.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             ?: return false
 
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) {
+            imm.showInputMethodPicker()
+            return false
+        }
         val methods = imm.enabledInputMethodList
         for (imi in methods) {
             if (imi.packageName == service.packageName) continue

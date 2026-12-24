@@ -2,6 +2,7 @@ package com.cangjievoice.ime.engine
 
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -25,6 +26,24 @@ class ImeEngineTest {
         @AfterClass
         fun tearDown() {
             ds.close()
+        }
+    }
+
+    @Test
+    fun traditionalPredictionsRespectDistinctMeanings() {
+        for ((context, word) in mapOf("發" to "現", "髮" to "型", "鍾" to "意", "鐘" to "頭",
+            "乾" to "淨", "幹" to "部", "後" to "面", "后" to "冠")) {
+            assertEquals(context, word, engine.predictNext(context).first().text)
+        }
+        assertFalse(engine.predictNext("頭髮", limit = 12).any { it.text == "了瘋" })
+        assertTrue(engine.predictNext("发", true).any { it.text == "现" })
+    }
+
+    @Test
+    fun everydayCantonesePredictionsUseLongestMatch() {
+        for ((context, word) in mapOf("今朝" to "早", "瞓醒" to "未", "香港國際" to "機場",
+            "返到屋企" to "未", "你幾點" to "放工")) {
+            assertEquals(context, word, engine.predictNext(context).first().text)
         }
     }
 
@@ -55,6 +74,31 @@ class ImeEngineTest {
         assertTrue("校" in words)
         assertEquals(words.distinct(), words)
         assertTrue(words.size <= 6)
+    }
+
+    @Test
+    fun indexedPredictionsCoverHongKongChatAndLongerContexts() {
+        for ((context, expected) in mapOf(
+            "其實我想問下" to "你", "可唔可以" to "幫我", "食咗飯" to "未",
+            "我哋一齊" to "去", "你食咗飯" to "未", "香港國際" to "機場",
+            "圖書" to "館", "天氣" to "預報", "手提" to "電話", "我想" to "問",
+            "佢話，返工" to "未", "打電" to "話",
+        )) {
+            assertEquals(context, expected, engine.predictNext(context).first().text)
+        }
+        assertEquals("预报", engine.predictNext("天气", true).first().text)
+        assertEquals("帮我", engine.predictNext("可唔可以", true).first().text)
+    }
+
+    @Test
+    fun scrollableChoicesAreUniqueAndRespectBoundaries() {
+        val days = engine.predictNext("星期", limit = 12).map { it.text }
+        assertEquals(listOf("一", "二", "三", "四", "五", "六", "日"), days.take(7))
+        assertEquals(days.distinct(), days)
+        assertEquals(12, engine.predictNext("你", limit = 12).size)
+        assertEquals(engine.predictNext("想"), engine.predictNext("我，想"))
+        assertTrue(engine.predictNext("你好😀").isEmpty())
+        assertTrue(engine.predictNext("我", limit = 0).isEmpty())
     }
 
     @Test

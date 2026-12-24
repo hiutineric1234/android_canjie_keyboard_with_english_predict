@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingHorizontal="8dp">
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnModesBack"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -22,7 +22,7 @@
             android:contentDescription="返回"
             android:padding="8dp"
             android:src="@drawable/ic_back"
-            android:tint="@color/text_primary" />
+            app:tint="@color/text_primary" />
 
         <TextView
             android:layout_width="wrap_content"

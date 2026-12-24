@@ -32,14 +32,14 @@ class VoiceTypingController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var isListening = false
-    private var suppressClientError = false
+    private var sessionActive = false
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
     fun start(
         localeTag: String,
         switchLanguages: ArrayList<String> = arrayListOf(localeTag),
+        basicMode: Boolean = false,
     ) {
         mainHandler.post {
             if (!isAvailable()) {
@@ -48,45 +48,46 @@ class VoiceTypingController(
                 return@post
             }
 
-            if (recognizer != null) {
-                suppressClientError = true
-                try {
-                    recognizer?.cancel()
-                } catch (_: Exception) {
-                }
-            }
-            suppressClientError = false
+            // Completed recognizers can restart without cancel(). On a language change,
+            // retire the active instance so late results cannot reach the new session.
+            if (sessionActive) destroyInternal()
 
-            val sr = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also { created ->
+            val sr = recognizer ?: try {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } catch (_: RuntimeException) {
+                listener.onStateChanged(VoiceState.ERROR)
+                listener.onError(SpeechRecognizer.ERROR_SERVER, "無法連接語音辨識服務")
+                return@post
+            }.also { created ->
                 recognizer = created
                 created.setRecognitionListener(object : RecognitionListener {
+                    private fun current() = recognizer === created && sessionActive
+
                     override fun onReadyForSpeech(params: Bundle?) {
-                        isListening = true
+                        if (!current()) return
                         listener.onStateChanged(VoiceState.LISTENING)
                     }
 
                     override fun onBeginningOfSpeech() {
+                        if (!current()) return
                         listener.onStateChanged(VoiceState.LISTENING)
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
+                        if (!current()) return
                         listener.onRmsChanged(rmsdB)
                     }
 
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                     override fun onEndOfSpeech() {
-                        isListening = false
+                        if (!current()) return
                         listener.onStateChanged(VoiceState.PROCESSING)
                     }
 
                     override fun onError(error: Int) {
-                        isListening = false
-                        if (error == SpeechRecognizer.ERROR_CLIENT && suppressClientError) {
-                            suppressClientError = false
-                            return
-                        }
-                        suppressClientError = false
+                        if (!current()) return
+                        sessionActive = false
                         if (isFatalError(error)) {
                             destroyInternal()
                         }
@@ -95,8 +96,8 @@ class VoiceTypingController(
                     }
 
                     override fun onResults(results: Bundle?) {
-                        isListening = false
-                        suppressClientError = false
+                        if (!current()) return
+                        sessionActive = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.trim().orEmpty()
                         if (best.isNotEmpty()) {
@@ -108,21 +109,22 @@ class VoiceTypingController(
                     }
 
                     override fun onSegmentResults(segmentResults: Bundle) {
+                        if (!current()) return
                         val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.trim().orEmpty()
                         if (best.isNotEmpty()) {
-                            isListening = true
                             listener.onFinalResult(best, sessionEnded = false)
                         }
                     }
 
                     override fun onEndOfSegmentedSession() {
-                        isListening = false
-                        suppressClientError = false
+                        if (!current()) return
+                        sessionActive = false
                         listener.onSessionEnded()
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
+                        if (!current()) return
                         val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.trim().orEmpty()
                         if (best.isNotEmpty()) {
@@ -153,7 +155,7 @@ class VoiceTypingController(
                     RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
                     VoiceConfig.MIN_SPEECH_LENGTH_MS,
                 )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (!basicMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     putExtra(
                         RecognizerIntent.EXTRA_ENABLE_FORMATTING,
                         RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY,
@@ -163,7 +165,7 @@ class VoiceTypingController(
                         RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
                     )
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (!basicMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     putExtra(
                         RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
                         RecognizerIntent.LANGUAGE_SWITCH_BALANCED,
@@ -177,14 +179,14 @@ class VoiceTypingController(
 
             try {
                 listener.onStateChanged(VoiceState.LISTENING)
+                sessionActive = true
                 sr.startListening(intent)
-                isListening = true
             } catch (_: SecurityException) {
-                isListening = false
+                sessionActive = false
                 listener.onStateChanged(VoiceState.ERROR)
                 listener.onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, "請先允許麥克風權限")
             } catch (_: Exception) {
-                isListening = false
+                sessionActive = false
                 destroyInternal()
                 listener.onStateChanged(VoiceState.ERROR)
                 listener.onError(SpeechRecognizer.ERROR_SERVER, "無法啟動語音輸入")
@@ -192,45 +194,24 @@ class VoiceTypingController(
         }
     }
 
-    fun stop() {
-        mainHandler.post {
-            if (isListening) {
-                suppressClientError = true
-                try {
-                    recognizer?.stopListening()
-                } catch (_: Exception) {
-                }
-                isListening = false
-                listener.onStateChanged(VoiceState.PROCESSING)
-            }
-        }
-    }
-
     fun cancel() {
-        mainHandler.post {
-            suppressClientError = true
-            isListening = false
-            try {
-                recognizer?.cancel()
-            } catch (_: Exception) {
-            }
-            listener.onStateChanged(VoiceState.IDLE)
-        }
+        mainHandler.removeCallbacksAndMessages(null)
+        destroyInternal()
+        listener.onStateChanged(VoiceState.IDLE)
     }
 
     fun destroy() {
-        mainHandler.post { destroyInternal() }
+        mainHandler.removeCallbacksAndMessages(null)
+        destroyInternal()
     }
 
     private fun destroyInternal() {
-        suppressClientError = true
-        isListening = false
-        try {
-            recognizer?.cancel()
-            recognizer?.destroy()
-        } catch (_: Exception) {
-        }
+        val previous = recognizer ?: return
         recognizer = null
+        val cancel = sessionActive
+        sessionActive = false
+        if (cancel) runCatching { previous.cancel() }
+        runCatching { previous.destroy() }
     }
 
     private fun isFatalError(code: Int): Boolean = when (code) {

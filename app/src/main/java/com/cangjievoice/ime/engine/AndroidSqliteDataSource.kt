@@ -8,8 +8,9 @@ import java.io.FileOutputStream
 
 class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSource, Closeable {
 
-    private var db: SQLiteDatabase? = null
+    @Volatile private var db: SQLiteDatabase? = null
 
+    @Synchronized
     fun open() {
         if (db?.isOpen == true) return
         val dbFile = ensureAssetCopied()
@@ -36,24 +37,17 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         }
 
         dbFile.parentFile?.mkdirs()
-        val tmpFile = File(dbFile.parentFile, "$DB_NAME.tmp")
-        if (tmpFile.exists()) tmpFile.delete()
-
-        context.assets.open(DB_NAME).use { input ->
-            FileOutputStream(tmpFile).use { output ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    output.write(buffer, 0, read)
+        val tmpFile = File.createTempFile(DB_NAME, ".tmp", dbFile.parentFile)
+        try {
+            context.assets.open(DB_NAME).use { input ->
+                FileOutputStream(tmpFile).use { output ->
+                    input.copyTo(output, 16 * 1024)
+                    output.fd.sync()
                 }
-                output.flush()
             }
-        }
-
-        if (dbFile.exists()) dbFile.delete()
-        if (!tmpFile.renameTo(dbFile)) {
-            tmpFile.copyTo(dbFile, overwrite = true)
+            // Same directory, so an interrupted update leaves the previous dictionary intact.
+            android.system.Os.rename(tmpFile.absolutePath, dbFile.absolutePath)
+        } finally {
             tmpFile.delete()
         }
 
@@ -68,9 +62,9 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         }
     }
 
-    override fun loadChinesePhrases(): List<String> = buildList {
-        requireDb().rawQuery(PHRASE_SQL, null).use { cursor ->
-            while (cursor.moveToNext()) add(cursor.getString(0))
+    override fun queryContinuations(suffixes: Array<String>): List<String> = buildList {
+        requireDb().rawQuery(PREDICTION_SQL, suffixes).use { rows ->
+            while (rows.moveToNext()) add(rows.getString(0))
         }
     }
 
@@ -239,6 +233,7 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         else -> throw IllegalArgumentException("Unsupported table: $table")
     }
 
+    @Synchronized
     override fun close() {
         db?.close()
         db = null
@@ -248,6 +243,6 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         private const val DB_NAME = "ime_dict.db"
         private const val PREFS_NAME = "ime_dict_meta"
         private const val KEY_DB_VERSION = "asset_version"
-        private const val DB_ASSET_VERSION = 2
+        private const val DB_ASSET_VERSION = 4
     }
 }

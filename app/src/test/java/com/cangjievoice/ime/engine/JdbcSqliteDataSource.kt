@@ -14,9 +14,10 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
         conn = DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}")
     }
 
-    override fun loadChinesePhrases(): List<String> = buildList {
-        conn.createStatement().use { statement ->
-            statement.executeQuery(PHRASE_SQL).use { rows ->
+    override fun queryContinuations(suffixes: Array<String>): List<String> = buildList {
+        conn.prepareStatement(PREDICTION_SQL).use { statement ->
+            suffixes.forEachIndexed { index, suffix -> statement.setString(index + 1, suffix) }
+            statement.executeQuery().use { rows ->
                 while (rows.next()) add(rows.getString(1))
             }
         }

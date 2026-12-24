@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
@@ -27,7 +28,7 @@
         android:gravity="end|center_vertical"
         android:orientation="horizontal">
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnClipPin"
             android:layout_width="28dp"
             android:layout_height="26dp"
@@ -36,9 +37,9 @@
             android:padding="5dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_pin"
-            android:tint="@color/text_secondary" />
+            app:tint="@color/text_secondary" />
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnClipDelete"
             android:layout_width="28dp"
             android:layout_height="26dp"
@@ -47,7 +48,7 @@
             android:padding="5dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_delete"
-            android:tint="@color/text_secondary" />
+            app:tint="@color/text_secondary" />
     </LinearLayout>
 
 </LinearLayout>

@@ -1,0 +1,16 @@
+Chinese suggestions / 聯想詞資料來源
+
+Rime Cantonese Input, Cantonese Computational Linguistics Infrastructure
+Development Workgroup (CanCLID). Frequency data from essay-cantonese.txt.
+https://github.com/rime/rime-cantonese/blob/408663cda1ca1a48eeadef4ad41a1ecac1886ca1/essay-cantonese.txt
+Changes: filtered Han phrases, ranked prefix completions and normalized lookup keys.
+
+Hong Kong Cantonese Corpus (HKCanCor), Luke Kang Kwong and contributors,
+as distributed by Francis Bond. Transcriptions in data/utf8.
+https://github.com/fcbond/hkcancor/tree/39aeadf920e0b5ca93d0ad7792c59e740e7bdd65/data
+Changes: counted recurring next-word transitions within tagged utterances.
+No recordings or full transcripts are included.
+
+Both data sources are licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+The derived results are combined with this project's dictionary and conversational rules.
