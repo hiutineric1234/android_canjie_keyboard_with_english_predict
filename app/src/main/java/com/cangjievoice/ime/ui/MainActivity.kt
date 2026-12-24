@@ -4,6 +4,13 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.view.ContextThemeWrapper
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -20,6 +27,9 @@ import com.cangjievoice.ime.databinding.ActivityMainBinding
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.prefs.KeyboardHeight
 import com.cangjievoice.ime.prefs.KeyboardPrefs
+import com.cangjievoice.ime.prefs.KeyboardTheme
+import com.cangjievoice.ime.prefs.KeyboardStyle
+import com.cangjievoice.ime.ime.KeyboardSkin
 import com.cangjievoice.ime.voice.VoiceLanguage
 
 class MainActivity : AppCompatActivity() {
@@ -88,8 +98,87 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showStyleChoices() {
+        val mode = prefs.keyboardTheme.nightMode(resources.configuration.uiMode)
+        val preview = ContextThemeWrapper(this, R.style.Theme_CangjieVoiceKeyboard).apply {
+            applyOverrideConfiguration(Configuration().apply { uiMode = mode })
+        }
+        val choices = binding.styleChoices
+        choices.removeAllViews()
+        fun dp(size: Int) = (size * resources.displayMetrics.density).toInt()
+        for (pair in KeyboardStyle.entries.chunked(2)) {
+            val row = LinearLayout(this)
+            choices.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            for ((index, style) in pair.withIndex()) {
+                val skin = KeyboardSkin(preview, style)
+                val selected = prefs.keyboardStyle == style
+                val card = LinearLayout(preview).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(6), dp(6), dp(6), dp(8))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(skin.background)
+                        if (selected) setStroke(dp(2), skin.accent)
+                    }
+                    contentDescription = style.label
+                    isSelected = selected
+                    isFocusable = true
+                    setOnClickListener {
+                        if (prefs.keyboardStyle != style) {
+                            prefs.keyboardStyle = style
+                            showStyleChoices()
+                        }
+                    }
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index == 1) marginStart = dp(8)
+                })
+                val keys = LinearLayout(preview)
+                card.addView(keys, LinearLayout.LayoutParams(-1, dp(38)))
+                for (label in listOf("日", "A", "↵")) {
+                    val enter = label == "↵"
+                    val key = if (enter) ImageView(preview).apply {
+                        setImageResource(R.drawable.ic_enter)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        setColorFilter(preview.getColor(R.color.accent_blue_text))
+                    } else TextView(preview).apply {
+                        text = label
+                        gravity = Gravity.CENTER
+                        textSize = 15f
+                        setTextColor(preview.getColor(R.color.text_primary))
+                    }
+                    key.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    skin.applyKey(key, if (enter) R.drawable.bg_key_enter else R.drawable.bg_key_normal)
+                    keys.addView(key, LinearLayout.LayoutParams(0, -1, 1f))
+                }
+                card.addView(TextView(preview).apply {
+                    text = if (selected) "✓  ${style.label}" else style.label
+                    gravity = Gravity.CENTER
+                    textSize = 13f
+                    setPadding(0, dp(3), 0, 0)
+                    setTextColor(preview.getColor(R.color.text_primary))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
+        }
+    }
+
     private fun setupSettings() {
         refreshEnabledModesUi()
+
+        val themes = mapOf(
+            R.id.themeSystem to KeyboardTheme.SYSTEM,
+            R.id.themeLight to KeyboardTheme.LIGHT,
+            R.id.themeDark to KeyboardTheme.DARK,
+        )
+        binding.keyboardTheme.check(themes.entries.first { it.value == prefs.keyboardTheme }.key)
+        binding.keyboardTheme.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) {
+                prefs.keyboardTheme = themes.getValue(id)
+                showStyleChoices()
+            }
+        }
+        showStyleChoices()
 
         val heights = KeyboardHeight.entries
         binding.spKeyboardHeight.adapter = ArrayAdapter(

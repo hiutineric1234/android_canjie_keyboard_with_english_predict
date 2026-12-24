@@ -10,6 +10,7 @@ A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie
 - Standard builds default to clipboard history off. If enabled, ordinary clips are saved locally without encryption while the keyboard is active in ordinary fields or when you open history. Disabling history does not erase previous entries. Apps may omit sensitive flags. System voice recognition may use a network service.
 
 ## Features
+- **Keyboard appearance**. In 鍵盤設定 → 鍵盤外觀, choose 跟隨系統 (default), 淺色 or 深色. Under 按鍵風格, preview and choose Classic (經典), Jade (翡翠圓角), Sakura (櫻花描邊) or Amber (琥珀極簡). Both choices apply the next time the keyboard opens. The settings screen continues to use the system theme.
 - **Input Modes**: Cangjie 3 (`倉頡三代`), Cangjie 5 (`倉頡五代`), Quick (`速成`), and dedicated English (`EN`).
   - Manage which modes are enabled in **Settings → 使用中的鍵盤** (`KeyboardModesActivity`).
   - **Spacebar gestures**: swipe left/right to cycle enabled modes; long-press to open Android's keyboard picker.

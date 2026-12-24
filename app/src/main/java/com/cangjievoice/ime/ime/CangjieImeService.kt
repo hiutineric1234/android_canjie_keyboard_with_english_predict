@@ -1,13 +1,14 @@
 package com.cangjievoice.ime.ime
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
@@ -68,6 +69,7 @@ import com.cangjievoice.ime.handwriting.HandwritingCanvasView
 import com.cangjievoice.ime.handwriting.HandwritingRecognizer
 import com.cangjievoice.ime.prefs.EnabledModesHelper
 import com.cangjievoice.ime.prefs.KeyboardPrefs
+import com.cangjievoice.ime.prefs.KeyboardStyle
 import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
 import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
@@ -96,6 +98,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var voiceController: VoiceTypingController
     private lateinit var handwritingRecognizer: HandwritingRecognizer
     private lateinit var keyboardBuilder: KeyboardViewBuilder
+    private var keyboardContext: Context = this
+    private var appliedStyle = KeyboardStyle.CLASSIC
+    private var appliedNightMode = -1
+    private val desiredNightMode get() = prefs.keyboardTheme.nightMode(resources.configuration.uiMode)
 
     private var dbReady = false
     private var queryJob: Job? = null
@@ -176,6 +182,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private val composingBuffer = StringBuilder()
     private var currentCandidates: List<Candidate> = emptyList()
+    private var hasSelection = false
     private var currentCalcMatch: CalcMatch? = null
     private var privacy = InputPrivacy.PRIVATE
     private val privateField get() = privacy != InputPrivacy.NORMAL
@@ -275,10 +282,17 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onCreateInputView(): View {
-        if (!::keyboardBuilder.isInitialized) {
-            keyboardBuilder = KeyboardViewBuilder(this, this)
+        if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
+        // Only override the keyboard's night bits. Settings and the editor keep their own theme.
+        appliedNightMode = desiredNightMode
+        keyboardContext = ContextThemeWrapper(this, R.style.Theme_CangjieVoiceKeyboard).apply {
+            applyOverrideConfiguration(Configuration().apply { uiMode = appliedNightMode })
         }
-        val view = LayoutInflater.from(this).inflate(R.layout.ime_root, null)
+        appliedStyle = prefs.keyboardStyle
+        val skin = KeyboardSkin(keyboardContext, appliedStyle)
+        keyboardBuilder = KeyboardViewBuilder(keyboardContext, this, skin)
+        val view = LayoutInflater.from(keyboardContext).inflate(R.layout.ime_root, null)
+        skin.applyToKeyboard(view)
         rootView = view
         val previewBubble = view.findViewById<TextView>(R.id.keyPreviewBubble)
         if (view is ViewGroup) {
@@ -310,12 +324,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onSymbolKey(",")
         }
         btnCalcReplace.setOnClickListener {
-            val match = currentCalcMatch ?: return@setOnClickListener
+            val match = checkedCalcMatch() ?: return@setOnClickListener
             onKeyPressFeedback()
             applyCalcReplace(match)
         }
         btnCalcAppend.setOnClickListener {
-            val match = currentCalcMatch ?: return@setOnClickListener
+            val match = checkedCalcMatch() ?: return@setOnClickListener
             onKeyPressFeedback()
             currentInputConnection?.commitText("=${match.result}", 1)
             refreshNumpadCalculator()
@@ -386,7 +400,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         }
                         if (formatted.isNotEmpty()) {
                             tvLookupInput.text = formatted
-                            tvLookupInput.setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+                            tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
                             btnLookupClear.visibility = View.VISIBLE
                         }
                     }
@@ -395,24 +409,23 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        setupAdapters(view)
+        setupAdapters(view, skin)
         setupToolbarClicks(view)
-        rebuildToolbar()
         rebuildToolsFolder()
         refreshTopBarState()
         rebuildKeyboard()
         return view
     }
 
-    private fun setupAdapters(view: View) {
-        stripCandidateAdapter = CandidateAdapter(isGridMode = false) { commitCandidate(it) }
+    private fun setupAdapters(view: View, skin: KeyboardSkin) {
+        stripCandidateAdapter = CandidateAdapter(skin, isGridMode = false) { commitCandidate(it) }
         view.findViewById<RecyclerView>(R.id.rvCandidates).apply {
             layoutManager = LinearLayoutManager(this@CangjieImeService, LinearLayoutManager.HORIZONTAL, false)
             adapter = stripCandidateAdapter
             itemAnimator = null
         }
 
-        gridCandidateAdapter = CandidateAdapter(isGridMode = true) {
+        gridCandidateAdapter = CandidateAdapter(skin, isGridMode = true) {
             commitCandidate(it)
             showKeyboardTray()
         }
@@ -612,6 +625,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        cancelToolDrag()
         privacy = InputPrivacy.classify(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0)
         clipboardTracker.stop()
         if (isVoiceActive) {
@@ -629,7 +643,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (appliedNightMode != desiredNightMode || appliedStyle != prefs.keyboardStyle) {
+            clearAutofillStrip()
+            setInputView(onCreateInputView())
+        }
         currentEditorInfo = info
+        hasSelection = info?.initialSelStart != info?.initialSelEnd
         if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
         stripCandidateAdapter.submitList(emptyList())
         gridCandidateAdapter.submitList(emptyList())
@@ -673,12 +692,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshClipboardUi()
         updateAutoCapitalization()
         refreshTopBarState()
-        refreshQuickPasteChip()
         rebuildKeyboard()
         refreshNumpadCalculator()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        cancelToolDrag()
         dismissPredictions()
         clipboardTracker.stop()
         clearAutofillStrip()
@@ -778,7 +797,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             commitFirstOrRaw()
             dismissPredictions()
         }
-        if (text == "=" && currentPage == KeyboardPage.NUMPAD && !passwordField) {
+        if (text == "=" && currentPage == KeyboardPage.NUMPAD && !privateField) {
             val match = evaluateTrailingCalc()
             if (match != null) {
                 applyCalcReplace(match)
@@ -981,7 +1000,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     override fun onShowQuickPunctuation(items: List<String>) {
         quickPunctBar.removeAllViews()
         for (sym in items) {
-            val tv = TextView(this).apply {
+            val tv = TextView(keyboardContext).apply {
                 text = sym
                 gravity = Gravity.CENTER
                 setTextColor(ContextCompat.getColor(context, R.color.chip_text))
@@ -1121,6 +1140,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        hasSelection = newSelStart != newSelEnd
         // setComposingText(..., 1) leaves the caret at the end. A tap inside
         // the word, a range selection or an editor ending composition breaks that contract.
         if (composingBuffer.isNotEmpty() &&
@@ -1200,12 +1220,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (isLookupOnlyMode) {
             lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card_pinned)
             tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip_active)
-            tvLookupBadge.setTextColor(ContextCompat.getColor(this, R.color.chip_active_text))
+            tvLookupBadge.setTextColor(ContextCompat.getColor(keyboardContext, R.color.chip_active_text))
             tvLookupBadge.text = "查碼中"
         } else {
             lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card)
             tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip)
-            tvLookupBadge.setTextColor(ContextCompat.getColor(this, R.color.chip_text))
+            tvLookupBadge.setTextColor(ContextCompat.getColor(keyboardContext, R.color.chip_text))
             tvLookupBadge.text = "查碼"
         }
 
@@ -1218,16 +1238,16 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
                 if (lookupBuffer.toString() != query) return@launch
                 tvLookupInput.text = formatted.ifEmpty { query }
-                tvLookupInput.setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+                tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
             }
         } else if (isLookupOnlyMode) {
             btnLookupClear.visibility = View.GONE
             tvLookupInput.text = "手寫字即可查倉頡碼（不送出）"
-            tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
         } else {
             btnLookupClear.visibility = View.GONE
             tvLookupInput.text = "點此查碼，或直接手寫顯示倉頡碼"
-            tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
         }
     }
 
@@ -1248,7 +1268,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onStatus = { msg ->
                 if (::tvLookupInput.isInitialized) {
                     tvLookupInput.text = msg
-                    tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                    tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 }
             },
             onReady = {
@@ -1258,7 +1278,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onError = { err ->
                 if (::tvLookupInput.isInitialized) {
                     tvLookupInput.text = err
-                    tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+                    tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.status_warn))
                     btnHandwritingRetry.visibility = View.VISIBLE
                 }
             },
@@ -1292,7 +1312,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         stripCandidateAdapter.submitList(emptyList())
         gridCandidateAdapter.submitList(emptyList())
         showKeyboardTray()
-        refreshTopBarState()
     }
 
     // --- Inline Gboard-style voice typing (zero popup, zero overlay, zero IME switching) ---
@@ -1463,8 +1482,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val maxWidth = resources.displayMetrics.widthPixels.coerceAtLeast(minWidth)
         val chipPadH = (10 * density).toInt()
 
-        val textPrimary = ContextCompat.getColor(this, R.color.chip_text)
-        val textSecondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val textPrimary = ContextCompat.getColor(keyboardContext, R.color.chip_text)
+        val textSecondary = ContextCompat.getColor(keyboardContext, R.color.text_secondary)
 
         val styles = UiVersions.newStylesBuilder()
             .addStyle(
@@ -1595,7 +1614,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         refreshTopBarState()
         refreshNumpadCalculator()
     }
@@ -1615,7 +1634,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.accent_blue))
     }
 
     private fun showHandwritingTray() {
@@ -1632,7 +1651,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         updateLookupBoxUi()
         prepareHandwritingModel()
         refreshTopBarState()
@@ -1653,7 +1672,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.VISIBLE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
 
@@ -1680,7 +1699,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.VISIBLE
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
 
@@ -1698,29 +1717,45 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.VISIBLE
         emojiPanel.visibility = View.GONE
-        btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+        btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
 
     private fun evaluateTrailingCalc(): CalcMatch? {
-        val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        if (privateField || hasSelection || composingBuffer.isNotEmpty()) return null
+        val before = currentInputConnection
+            ?.getTextBeforeCursor(SimpleCalculator.MAX_EXPRESSION_LENGTH + 1, 0)
+            ?.toString() ?: return null
         return SimpleCalculator.extractTrailingExpression(before)
+    }
+
+    private fun checkedCalcMatch(): CalcMatch? {
+        val shown = currentCalcMatch ?: return null
+        if (evaluateTrailingCalc() == shown) return shown
+        refreshNumpadCalculator()
+        return null
     }
 
     private fun applyCalcReplace(match: CalcMatch) {
         val ic = currentInputConnection ?: return
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(match.expression.length, 0)
-        ic.commitText(match.result, 1)
-        ic.endBatchEdit()
+        try {
+            if (ic.deleteSurroundingText(match.sourceLength, 0)) {
+                ic.commitText(match.replacement, 1)
+            }
+        } finally {
+            ic.endBatchEdit()
+        }
         refreshNumpadCalculator()
     }
 
     private fun refreshNumpadCalculator() {
         if (rootView == null || !::numpadCalcBar.isInitialized) return
-        if (keyboardRowsContainer.visibility != View.VISIBLE || currentPage != KeyboardPage.NUMPAD || passwordField) {
+        if (keyboardRowsContainer.visibility != View.VISIBLE || currentPage != KeyboardPage.NUMPAD || privateField) {
             numpadCalcBar.visibility = View.GONE
             currentCalcMatch = null
+            tvCalcPreview.text = ""
+            btnCalcReplace.text = ""
             return
         }
         numpadCalcBar.visibility = View.VISIBLE
@@ -1728,13 +1763,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         currentCalcMatch = match
         if (match != null) {
             tvCalcPreview.text = "${match.expression} = ${match.result}"
-            tvCalcPreview.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            tvCalcPreview.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
             btnCalcReplace.text = "= ${match.result}"
             calcIdleChips.visibility = View.GONE
             calcResultChips.visibility = View.VISIBLE
         } else {
             tvCalcPreview.text = "計算機：輸入算式（如 12+34*2）"
-            tvCalcPreview.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            tvCalcPreview.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
             calcIdleChips.visibility = View.VISIBLE
             calcResultChips.visibility = View.GONE
         }
@@ -1796,8 +1831,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
                 showKeyboardTray()
                 rebuildKeyboard()
-                refreshTopBarState()
-                refreshNumpadCalculator()
             }
             ToolbarTool.EMOJI -> {
                 if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
@@ -1833,13 +1866,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val dp9 = keyboardBuilder.dp(9f)
 
         if (passwordField) {
-            val pasteBtn = ImageButton(this).apply {
+            val pasteBtn = ImageButton(keyboardContext).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 setBackgroundResource(android.R.color.transparent)
                 setImageResource(R.drawable.ic_paste)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setPadding(dp6, dp9, dp6, dp9)
-                setColorFilter(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 contentDescription = "貼上"
                 setOnClickListener {
                     onKeyPressFeedback()
@@ -1847,7 +1880,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
             }
             toolbarMiddleContainer.addView(pasteBtn)
-            toolbarMiddleContainer.addView(View(this).apply {
+            toolbarMiddleContainer.addView(View(keyboardContext).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 4f)
             })
             return
@@ -1857,7 +1890,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             val pinned = visibleTools(prefs.toolbarLayout.pinned)
             for (tool in pinned) {
                 val active = isToolActive(tool)
-                val slot = FrameLayout(this).apply {
+                val slot = FrameLayout(keyboardContext).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                     val outVal = TypedValue()
                     context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
@@ -1865,7 +1898,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     contentDescription = tool.label
                 }
                 if (tool == ToolbarTool.TRAD_SIMP) {
-                    val badge = TextView(this).apply {
+                    val badge = TextView(keyboardContext).apply {
                         text = if (active) "簡" else "繁"
                         gravity = Gravity.CENTER
                         setTypeface(null, Typeface.BOLD)
@@ -1873,7 +1906,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         setBackgroundResource(if (active) R.drawable.bg_toolbar_chip_active else R.drawable.bg_toolbar_chip)
                         setTextColor(
                             ContextCompat.getColor(
-                                this@CangjieImeService,
+                                keyboardContext,
                                 if (active) R.color.chip_active_text else R.color.chip_text,
                             )
                         )
@@ -1886,13 +1919,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     }
                     slot.addView(badge)
                 } else {
-                    val iv = ImageView(this).apply {
+                    val iv = ImageView(keyboardContext).apply {
                         setImageResource(toolIconRes(tool))
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         setPadding(dp6, dp9, dp6, dp9)
                         setColorFilter(
                             ContextCompat.getColor(
-                                this@CangjieImeService,
+                                keyboardContext,
                                 if (active) R.color.accent_blue else R.color.text_secondary,
                             )
                         )
@@ -1922,7 +1955,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
             toolbarMiddleContainer.addView(btnQuickPasteChip)
         } else if (rem > 0) {
-            toolbarMiddleContainer.addView(View(this).apply {
+            toolbarMiddleContainer.addView(View(keyboardContext).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, rem.toFloat())
             })
         }
@@ -1933,12 +1966,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         toolsFolderGrid.removeAllViews()
         folderToolViews.clear()
 
-        val items = visibleTools(prefs.toolbarLayout.folder)
+        val items = visibleTools(prefs.toolbarLayout.folderItems(prefs.simpleLayoutEnabled))
         if (items.isEmpty()) {
-            val emptyTv = TextView(this).apply {
+            val emptyTv = TextView(keyboardContext).apply {
                 text = "所有工具已移至工具列\n長按工具列圖示並拖回此處可還原"
                 gravity = Gravity.CENTER
-                setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1955,7 +1988,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val tilePad = keyboardBuilder.dp(6f)
 
         for (r in 0 until rows) {
-            val rowLayout = LinearLayout(this).apply {
+            val rowLayout = LinearLayout(keyboardContext).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1968,7 +2001,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 if (idx < items.size) {
                     val tool = items[idx]
                     val active = isToolActive(tool)
-                    val tile = LinearLayout(this).apply {
+                    val tile = LinearLayout(keyboardContext).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setBackgroundResource(if (active) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
@@ -1979,14 +2012,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     }
 
                     if (tool == ToolbarTool.TRAD_SIMP) {
-                        val badge = TextView(this).apply {
+                        val badge = TextView(keyboardContext).apply {
                             text = "繁 / 簡"
                             gravity = Gravity.CENTER
                             setTypeface(null, Typeface.BOLD)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
                             setTextColor(
                                 ContextCompat.getColor(
-                                    this@CangjieImeService,
+                                    keyboardContext,
                                     if (active) R.color.accent_blue else R.color.text_primary,
                                 )
                             )
@@ -1998,7 +2031,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         }
                         tile.addView(badge)
                     } else {
-                        val icon = ImageView(this).apply {
+                        val icon = ImageView(keyboardContext).apply {
                             setImageResource(toolIconRes(tool))
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             setPadding(
@@ -2009,7 +2042,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                             )
                             setColorFilter(
                                 ContextCompat.getColor(
-                                    this@CangjieImeService,
+                                    keyboardContext,
                                     if (active) R.color.accent_blue else R.color.text_primary,
                                 )
                             )
@@ -2022,14 +2055,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         tile.addView(icon)
                     }
 
-                    val titleTv = TextView(this).apply {
+                    val titleTv = TextView(keyboardContext).apply {
                         text = tool.label
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setTypeface(null, Typeface.BOLD)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+                        setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2037,13 +2070,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     }
                     tile.addView(titleTv)
 
-                    val subTv = TextView(this).apply {
+                    val subTv = TextView(keyboardContext).apply {
                         text = toolDescription(tool)
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                        setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2055,7 +2088,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     rowLayout.addView(tile)
                     folderToolViews.add(tool to tile)
                 } else {
-                    rowLayout.addView(View(this).apply {
+                    rowLayout.addView(View(keyboardContext).apply {
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                             setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
                         }
@@ -2066,8 +2099,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun attachToolDragTouchListener(view: View, tool: ToolbarTool, fromToolbar: Boolean) {
+        view.contentDescription = "${tool.label}，${toolDescription(tool)}"
+        view.isFocusable = true
+        view.setOnClickListener {
+            onKeyPressFeedback()
+            executeToolbarTool(tool)
+        }
         view.setOnTouchListener { v, event ->
             val root = rootView ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -2079,7 +2117,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
                     if (!passwordField && !prefs.simpleLayoutEnabled) {
                         val runnable = Runnable {
-                            beginToolDrag(v, tool, fromToolbar, downRawX, downRawY)
+                            if (v.isShown && v.isPressed && !passwordField) {
+                                beginToolDrag(v, tool, fromToolbar, downRawX, downRawY)
+                            }
                         }
                         dragPendingRunnable = runnable
                         mainHandler.postDelayed(runnable, 320L)
@@ -2113,10 +2153,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                             0.0
                         }
                         if (dist <= keyboardBuilder.dp(24f)) {
-                            onKeyPressFeedback()
-                            executeToolbarTool(tool)
+                            v.performClick()
                         }
                     } else if (draggingTool == tool) {
+                        updateToolDragPosition(root, event.rawX, event.rawY)
                         finishToolDrag(applyDrop = true)
                     }
                     true
@@ -2134,6 +2174,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 else -> false
             }
         }
+    }
+
+    private fun cancelToolDrag() {
+        dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
+        dragPendingRunnable = null
+        if (isToolDragging) finishToolDrag(applyDrop = false)
     }
 
     private fun beginToolDrag(
@@ -2177,7 +2223,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             candidateGridOverlay.visibility = View.GONE
             clipboardPanel.visibility = View.GONE
             emojiPanel.visibility = View.GONE
-            btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
+            btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.accent_blue))
         }
 
         updateToolDragPosition(root, rawX, rawY)
@@ -2254,12 +2300,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             val gridTop = gridLoc[1] - rootLoc[1]
             val gridW = toolsFolderGrid.width.coerceAtLeast(1)
             val gridH = toolsFolderGrid.height.coerceAtLeast(1)
-            val col = (((localX - gridLeft) / (gridW / 3f)).toInt()).coerceIn(0, 2)
+            val columnPosition = (localX - gridLeft) / (gridW / 3f)
             val row = (((localY - gridTop) / (gridH / 2f)).toInt()).coerceIn(0, 1)
-            val rawSlot = (row * 3 + col).coerceIn(0, folderToolViews.size)
-            dragDropTargetIndex = rawSlot
-            val targetX = gridLeft + col * (gridW / 3f) + keyboardBuilder.dp(2f)
-            val targetY = gridTop + row * (gridH / 2f) + (gridH / 2f - indicatorH) / 2f
+            val slot = ToolbarLayoutHelper.folderInsertionIndex(row, columnPosition, folderToolViews.size)
+            dragDropTargetIndex = slot
+            val indicatorRow = minOf(row, slot / 3)
+            val edge = slot - indicatorRow * 3
+            val targetX = gridLeft + edge * (gridW / 3f) - indicatorW / 2f
+            val targetY = gridTop + indicatorRow * (gridH / 2f) + (gridH / 2f - indicatorH) / 2f
             dragDropIndicator.x = targetX.coerceIn(0f, (root.width - indicatorW).coerceAtLeast(0).toFloat())
             dragDropIndicator.y = targetY.coerceAtLeast(0f)
             dragDropIndicator.visibility = View.VISIBLE
@@ -2302,7 +2350,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onKeyPressFeedback()
         }
 
-        rebuildToolbar()
         rebuildToolsFolder()
         refreshTopBarState()
     }
@@ -2339,10 +2386,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         rootView?.findViewById<View>(R.id.btnMicComposing)?.visibility = mediaVisibility
         rootView?.findViewById<View>(R.id.btnMicAutofill)?.visibility = mediaVisibility
         btnToolsMenu.visibility = if (passwordField) View.GONE else View.VISIBLE
-        if (!isToolDragging) {
-            rebuildToolbar()
-        }
-
+        // The idle branch refreshes the paste chip and builds the toolbar once.
         when {
             isVoiceActive -> {
                 idleStrip.visibility = View.GONE

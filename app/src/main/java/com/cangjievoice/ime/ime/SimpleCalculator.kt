@@ -7,9 +7,14 @@ import java.math.RoundingMode
 internal data class CalcMatch(
     val expression: String,
     val result: String,
-)
+    val trailingSpaces: String = "",
+) {
+    val sourceLength get() = expression.length + trailingSpaces.length
+    val replacement get() = result + trailingSpaces
+}
 
 internal object SimpleCalculator {
+    const val MAX_EXPRESSION_LENGTH = 80
     private const val ALLOWED_CHARS = "0123456789.+-*/×÷() "
     private const val BINARY_OPS = "+-*/×÷"
     private const val TRAILING_INVALID = "+-*/×÷("
@@ -21,8 +26,21 @@ internal object SimpleCalculator {
         while (start > 0 && textBeforeCursor[start - 1] in ALLOWED_CHARS) {
             start--
         }
-        var expr = textBeforeCursor.substring(start).trimEnd(' ')
-        expr = expr.trimStart(' ')
+        // The editor supplies one extra character to detect a truncated expression.
+        val suffix = textBeforeCursor.substring(start)
+        if (suffix.length > MAX_EXPRESSION_LENGTH) return null
+        val trailingSpaces = suffix.takeLastWhile { it == ' ' }
+        var expr = suffix.trim(' ')
+        // Never merge separate numbers (e.g. "order 42 12+3" must leave 42 intact).
+        for (i in expr.lastIndex downTo 1) {
+            if (expr[i - 1] == ' ' && (expr[i].isDigit() || expr[i] == '.')) {
+                val prev = expr.substring(0, i).trimEnd().lastOrNull()
+                if (prev != null && (prev.isDigit() || prev == '.' || prev == ')')) {
+                    expr = expr.substring(i)
+                    break
+                }
+            }
+        }
         if (expr.isEmpty()) return null
 
         // Strip leading non-operand chars (+, *, /, ×, ÷, ))
@@ -44,7 +62,7 @@ internal object SimpleCalculator {
 
         val value = evaluate(expr) ?: return null
         val formatted = formatResult(value) ?: return null
-        return CalcMatch(expression = expr, result = formatted)
+        return CalcMatch(expression = expr, result = formatted, trailingSpaces = trailingSpaces)
     }
 
     private fun parenBalance(expr: String): Int {

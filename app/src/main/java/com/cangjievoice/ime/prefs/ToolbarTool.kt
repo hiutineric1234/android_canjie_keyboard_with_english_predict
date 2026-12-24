@@ -22,9 +22,18 @@ enum class ToolbarTool(
 data class ToolbarLayout(
     val pinned: List<ToolbarTool>,
     val folder: List<ToolbarTool>,
-)
+) {
+    fun folderItems(simpleLayout: Boolean): List<ToolbarTool> =
+        if (simpleLayout) pinned + folder else folder
+}
 
 object ToolbarLayoutHelper {
+    // Round to the nearer edge so the right half of the last tile allows appending.
+    fun folderInsertionIndex(row: Int, columnPosition: Float, count: Int): Int {
+        val edge = (columnPosition + 0.5f).toInt().coerceIn(0, 3)
+        return (row * 3 + edge).coerceIn(0, count)
+    }
+
     fun defaultLayout(): ToolbarLayout = ToolbarLayout(
         pinned = emptyList(),
         folder = ToolbarTool.entries.toList(),

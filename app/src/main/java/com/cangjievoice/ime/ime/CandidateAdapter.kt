@@ -13,6 +13,7 @@ import com.cangjievoice.ime.engine.Candidate
 import com.cangjievoice.ime.engine.CandidateType
 
 class CandidateAdapter(
+    private val skin: KeyboardSkin,
     private val isGridMode: Boolean = false,
     private val onCandidateClick: (Candidate) -> Unit,
 ) : RecyclerView.Adapter<CandidateAdapter.VH>() {
@@ -64,9 +65,9 @@ class CandidateAdapter(
 
             when (candidate.type) {
                 CandidateType.ENGLISH_WORD -> {
-                    bubble?.setBackgroundResource(R.drawable.bg_candidate_english)
-                    mainTv.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
-                    hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.accent_soft_text))
+                    bubble?.let(skin::applySuggestion)
+                    mainTv.setTextColor(skin.suggestionText)
+                    hintTv.setTextColor(skin.suggestionText)
                 }
                 CandidateType.EN_TO_ZH -> {
                     bubble?.setBackgroundResource(R.drawable.bg_candidate_en_zh)
@@ -82,10 +83,7 @@ class CandidateAdapter(
                         bubble?.background = null
                     }
                     mainTv.setTextColor(
-                        ContextCompat.getColor(
-                            ctx,
-                            if (isFirst && !grid) R.color.accent_blue else R.color.text_primary
-                        )
+                        if (isFirst && !grid) skin.accent else ContextCompat.getColor(ctx, R.color.text_primary)
                     )
                     hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.text_hint))
                 }

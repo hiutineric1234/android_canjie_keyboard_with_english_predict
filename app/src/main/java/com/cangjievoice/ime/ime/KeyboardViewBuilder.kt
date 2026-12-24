@@ -45,6 +45,7 @@ enum class ShiftState {
 class KeyboardViewBuilder(
     private val context: Context,
     private val callbacks: Callbacks,
+    private val skin: KeyboardSkin,
 ) {
     interface Callbacks {
         fun onLetterKey(letter: Char)
@@ -88,13 +89,13 @@ class KeyboardViewBuilder(
                 tv.text = target
             }
         }
-        shiftFrame?.setBackgroundResource(
-            when (shiftState) {
+        shiftFrame?.let { frame ->
+            skin.applyKey(frame, when (shiftState) {
                 ShiftState.LOCKED -> R.drawable.bg_key_enter
                 ShiftState.ON -> R.drawable.bg_key_action_active
                 ShiftState.OFF -> R.drawable.bg_key_action
-            }
-        )
+            })
+        }
         shiftIcon?.let { icon ->
             icon.setImageResource(
                 if (shiftState == ShiftState.LOCKED) R.drawable.ic_shift_locked else R.drawable.ic_shift
@@ -386,7 +387,7 @@ class KeyboardViewBuilder(
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isAction) 19f else 23f)
             includeFontPadding = false
-            setBackgroundResource(if (isAction) R.drawable.bg_key_action else R.drawable.bg_key_normal)
+            skin.applyKey(this, if (isAction) R.drawable.bg_key_action else R.drawable.bg_key_normal)
             layoutParams = keyLayoutParams(weight)
         }
 
@@ -437,7 +438,7 @@ class KeyboardViewBuilder(
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             includeFontPadding = false
-            setBackgroundResource(R.drawable.bg_key_normal)
+            skin.applyKey(this, R.drawable.bg_key_normal)
             layoutParams = keyLayoutParams(weight)
         }
 
@@ -482,7 +483,7 @@ class KeyboardViewBuilder(
     ): View {
         // Outer wrapper captures the full edge-to-edge hitbox (including stagger margin on A and L)
         val visualKey = FrameLayout(context).apply {
-            setBackgroundResource(R.drawable.bg_key_normal)
+            skin.applyKey(this, R.drawable.bg_key_normal)
             isDuplicateParentStateEnabled = true
         }
 
@@ -535,7 +536,7 @@ class KeyboardViewBuilder(
         if (showRadicals) {
             val subLetter = TextView(context).apply {
                 text = letter.uppercaseChar().toString()
-                setTextColor(ContextCompat.getColor(context, R.color.text_hint))
+                setTextColor(skin.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 includeFontPadding = false
                 gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
@@ -552,7 +553,7 @@ class KeyboardViewBuilder(
         if (!topHint.isNullOrEmpty()) {
             val hintTv = TextView(context).apply {
                 text = topHint
-                setTextColor(ContextCompat.getColor(context, R.color.text_hint))
+                setTextColor(skin.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
                 includeFontPadding = false
                 gravity = Gravity.TOP or Gravity.END
@@ -623,7 +624,7 @@ class KeyboardViewBuilder(
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             includeFontPadding = false
-            setBackgroundResource(R.drawable.bg_key_normal)
+            skin.applyKey(this, R.drawable.bg_key_normal)
             layoutParams = keyLayoutParams(weight)
         }
 
@@ -666,7 +667,7 @@ class KeyboardViewBuilder(
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             includeFontPadding = false
-            setBackgroundResource(R.drawable.bg_key_action)
+            skin.applyKey(this, R.drawable.bg_key_action)
             layoutParams = keyLayoutParams(weight)
         }
 
@@ -709,7 +710,7 @@ class KeyboardViewBuilder(
     private fun createShiftKey(showRadicals: Boolean, shiftState: ShiftState, weight: Float): View {
         val frame = FrameLayout(context).apply {
             layoutParams = keyLayoutParams(weight)
-            setBackgroundResource(
+            skin.applyKey(this,
                 if (showRadicals) {
                     R.drawable.bg_key_action
                 } else {
@@ -779,7 +780,7 @@ class KeyboardViewBuilder(
             setColorFilter(ContextCompat.getColor(context, R.color.text_primary))
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(13f), dp(12f), dp(13f), dp(12f))
-            setBackgroundResource(R.drawable.bg_key_action)
+            skin.applyKey(this, R.drawable.bg_key_action)
             layoutParams = keyLayoutParams(weight)
             contentDescription = "刪除"
         }
@@ -812,7 +813,7 @@ class KeyboardViewBuilder(
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setBackgroundResource(R.drawable.bg_key_space)
+            skin.applyKey(this, R.drawable.bg_key_space)
             layoutParams = keyLayoutParams(weight)
             contentDescription = "空白鍵（左右滑動切換輸入模式，長按切換系統鍵盤）"
         }
@@ -880,7 +881,7 @@ class KeyboardViewBuilder(
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setBackgroundResource(R.drawable.bg_key_action)
+            skin.applyKey(this, R.drawable.bg_key_action)
             layoutParams = keyLayoutParams(weight)
             setOnClickListener {
                 callbacks.onKeyPressFeedback()
@@ -892,7 +893,7 @@ class KeyboardViewBuilder(
     private fun createEnterKey(label: String, useIcon: Boolean, weight: Float): View {
         val frame = FrameLayout(context).apply {
             layoutParams = keyLayoutParams(weight)
-            setBackgroundResource(R.drawable.bg_key_enter)
+            skin.applyKey(this, R.drawable.bg_key_enter)
             isClickable = true
             contentDescription = label
         }

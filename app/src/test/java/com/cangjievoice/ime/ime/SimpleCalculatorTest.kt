@@ -5,6 +5,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SimpleCalculatorTest {
+    @Test
+    fun replacementPreservesSpacesAndEarlierNumbers() {
+        val source = "order 42 12 + 3  "
+        val match = requireNotNull(SimpleCalculator.extractTrailingExpression(source))
+        assertEquals("order 42 15  ", source.dropLast(match.sourceLength) + match.replacement)
+        assertEquals("15", match.result)
+    }
+
+    @Test
+    fun ignoresTruncatedExpressionButAcceptsShortSuffix() {
+        val long = "1+".repeat(40) + "1"
+        assertNull(SimpleCalculator.extractTrailingExpression(long))
+        assertEquals(CalcMatch("3+4", "7"), SimpleCalculator.extractTrailingExpression("$long: 3+4"))
+    }
+
 
     @Test
     fun respectsOperatorPrecedenceAndParentheses() {

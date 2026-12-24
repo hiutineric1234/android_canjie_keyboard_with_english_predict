@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolbarToolTest {
+    @Test
+    fun simpleLayoutKeepsPinnedToolsAccessibleWithoutChangingTheirOrder() {
+        val layout = ToolbarLayoutHelper.parse("emoji,numpad", "settings")
+        assertEquals(layout.pinned + layout.folder, layout.folderItems(true))
+        assertEquals(layout.folder, layout.folderItems(false))
+        assertEquals(ToolbarTool.entries.toSet(), layout.folderItems(true).toSet())
+    }
+
+    @Test
+    fun dropCanReachBothSidesOfLastTileAndClampsEmptySlots() {
+        assertEquals(5, ToolbarLayoutHelper.folderInsertionIndex(1, 2.2f, 6))
+        assertEquals(6, ToolbarLayoutHelper.folderInsertionIndex(1, 2.8f, 6))
+        assertEquals(2, ToolbarLayoutHelper.folderInsertionIndex(1, 2.8f, 2))
+        assertEquals(0, ToolbarLayoutHelper.folderInsertionIndex(0, -0.3f, 6))
+    }
+
 
     @Test
     fun defaultLayoutPutsAllToolsInFolder() {

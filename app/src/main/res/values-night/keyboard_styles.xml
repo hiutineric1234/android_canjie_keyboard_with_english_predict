@@ -1,0 +1,14 @@
+<resources>
+    <color name="jade_background">#112925</color>
+    <color name="jade_key">#21413B</color>
+    <color name="jade_action">#31594E</color>
+    <color name="jade_accent">#76E1BF</color>
+    <color name="sakura_background">#301B25</color>
+    <color name="sakura_key">#402632</color>
+    <color name="sakura_action">#653B51</color>
+    <color name="sakura_accent">#FFA6CA</color>
+    <color name="amber_background">#261F18</color>
+    <color name="amber_key">#261F18</color>
+    <color name="amber_action">#493724</color>
+    <color name="amber_accent">#FFB85B</color>
+</resources>

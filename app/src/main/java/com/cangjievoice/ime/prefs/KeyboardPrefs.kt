@@ -76,6 +76,14 @@ class KeyboardPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_NUMBER_ROW, true)
         set(value) = prefs.edit().putBoolean(KEY_NUMBER_ROW, value).apply()
 
+    var keyboardStyle: KeyboardStyle
+        get() = KeyboardStyle.fromId(prefs.getString(KEY_KEYBOARD_STYLE, null))
+        set(value) = prefs.edit().putString(KEY_KEYBOARD_STYLE, value.id).apply()
+
+    var keyboardTheme: KeyboardTheme
+        get() = KeyboardTheme.fromId(prefs.getString(KEY_KEYBOARD_THEME, null))
+        set(value) = prefs.edit().putString(KEY_KEYBOARD_THEME, value.id).apply()
+
     var keyboardHeight: KeyboardHeight
         get() = KeyboardHeight.fromId(prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeight.TALL.id))
         set(value) = prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.id).apply()
@@ -153,6 +161,8 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_AUTO_CAP = "auto_capitalize"
         private const val KEY_KEY_PREVIEW = "key_preview_enabled"
         private const val KEY_NUMBER_ROW = "number_row_enabled"
+        private const val KEY_KEYBOARD_STYLE = "keyboard_style"
+        private const val KEY_KEYBOARD_THEME = "keyboard_theme"
         private const val KEY_KEYBOARD_HEIGHT = "keyboard_height"
         private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
