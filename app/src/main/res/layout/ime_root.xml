@@ -204,6 +204,7 @@
                 android:layout_height="match_parent"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
+                android:fillViewport="true"
                 android:overScrollMode="never"
                 android:scrollbars="none">
 
@@ -211,7 +212,7 @@
                     android:id="@+id/autofillChipContainer"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
-                    android:gravity="center_vertical"
+                    android:gravity="center"
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 

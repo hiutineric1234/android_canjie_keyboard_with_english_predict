@@ -1534,21 +1534,23 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val maxWidth = resources.displayMetrics.widthPixels.coerceAtLeast(minWidth)
         val chipPadH = (10 * density).toInt()
 
-        val textPrimary = ContextCompat.getColor(keyboardContext, R.color.chip_text)
-        val textSecondary = ContextCompat.getColor(keyboardContext, R.color.text_secondary)
+        val isDark = desiredNightMode == Configuration.UI_MODE_NIGHT_YES
+        val chipBgRes = if (isDark) R.drawable.bg_autofill_chip_dark else R.drawable.bg_autofill_chip_light
+        val textPrimary = if (isDark) 0xFFF1F3F5.toInt() else 0xFF1F2329.toInt()
+        val textSecondary = if (isDark) 0xFFB0B7C3.toInt() else 0xFF5F6672.toInt()
 
         val styles = UiVersions.newStylesBuilder()
             .addStyle(
                 InlineSuggestionUi.newStyleBuilder()
                     .setSingleIconChipStyle(
                         ViewStyle.Builder()
-                            .setBackground(Icon.createWithResource(this, R.drawable.bg_autofill_chip))
+                            .setBackground(Icon.createWithResource(this, chipBgRes))
                             .setPadding(chipPadH, 0, chipPadH, 0)
                             .build()
                     )
                     .setChipStyle(
                         ViewStyle.Builder()
-                            .setBackground(Icon.createWithResource(this, R.drawable.bg_autofill_chip))
+                            .setBackground(Icon.createWithResource(this, chipBgRes))
                             .setPadding(chipPadH, 0, chipPadH, 0)
                             .build()
                     )
@@ -1601,7 +1603,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val seq = autofillResponseSeq
         val density = resources.displayMetrics.density
         val maxHeight = (38 * density).toInt()
-        val endMargin = (6 * density).toInt()
+        val sideMargin = (3 * density).toInt()
 
         for (suggestion in suggestions) {
             suggestion.inflate(
@@ -1615,7 +1617,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 val chipW = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
                 val chipH = existingLp?.height?.takeIf { it > 0 } ?: maxHeight
                 val lp = LinearLayout.LayoutParams(chipW, chipH).apply {
-                    marginEnd = endMargin
+                    marginStart = sideMargin
+                    marginEnd = sideMargin
                 }
                 autofillChipContainer.addView(contentView, lp)
                 hasInlineAutofill = true
