@@ -21,7 +21,7 @@
         android:background="@color/kb_strip_bg"
         android:paddingHorizontal="6dp">
 
-        <!-- 1) Idle strip: [ ⊞ ] [ 繁/簡 ] [ ✎ ] [ 📋 ] [ quick-paste... ] [ 🎤 ] -->
+        <!-- 1) Idle strip (Proportional 比例填): [ ⊞ ] [ pinned tools / quick-paste (weight 5) ] [ 🎤 ] -->
         <LinearLayout
             android:id="@+id/idleStrip"
             android:layout_width="match_parent"
@@ -31,95 +31,50 @@
 
             <ImageButton
                 android:id="@+id/btnToolsMenu"
-                android:layout_width="36dp"
-                android:layout_height="38dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="工具與鍵盤"
-                android:padding="7dp"
+                android:contentDescription="工具箱"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_apps"
                 android:tint="@color/text_primary" />
 
-            <TextView
-                android:id="@+id/btnTradSimpChip"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_toolbar_chip"
-                android:gravity="center"
-                android:paddingHorizontal="9dp"
-                android:text="繁"
-                android:textColor="@color/chip_text"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <ImageButton
-                android:id="@+id/btnHandwriting"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="2dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="手寫輸入"
-                android:padding="7dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_draw"
-                android:tint="@color/text_secondary" />
-
-            <ImageButton
-                android:id="@+id/btnNumpad"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="數字鍵盤"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_numpad"
-                android:tint="@color/text_secondary" />
-
-            <ImageButton
-                android:id="@+id/btnEmoji"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="表情符號"
-                android:padding="7dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_emoji"
-                android:tint="@color/text_secondary" />
-
-            <ImageButton
-                android:id="@+id/btnClipboard"
-                android:layout_width="34dp"
-                android:layout_height="38dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="剪貼簿"
-                android:padding="7dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_clipboard"
-                android:tint="@color/text_secondary" />
-
-            <TextView
-                android:id="@+id/btnQuickPasteChip"
+            <LinearLayout
+                android:id="@+id/toolbarMiddleContainer"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
-                android:layout_marginHorizontal="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_toolbar_chip"
-                android:ellipsize="end"
+                android:layout_height="match_parent"
+                android:layout_weight="5"
                 android:gravity="center_vertical"
-                android:maxLines="1"
-                android:paddingHorizontal="10dp"
-                android:textColor="@color/chip_text"
-                android:textSize="12sp"
-                android:visibility="invisible" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnQuickPasteChip"
+                    android:layout_width="0dp"
+                    android:layout_height="30dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_toolbar_chip"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="@color/chip_text"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/btnMicIdle"
-                android:layout_width="36dp"
-                android:layout_height="38dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="語音輸入"
-                android:padding="7dp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_mic"
                 android:tint="@color/text_primary" />
@@ -410,7 +365,7 @@
             android:orientation="vertical"
             android:paddingHorizontal="1dp" />
 
-        <!-- 2) Gboard-style Tools & Keyboards Folder Panel (2x4 grid) -->
+        <!-- 2) Customizable Gboard-style Tools Folder Panel (Proportional 2x3 grid) -->
         <LinearLayout
             android:id="@+id/toolsPanel"
             android:layout_width="match_parent"
@@ -433,6 +388,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="返回鍵盤"
                     android:padding="6dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_back"
                     android:tint="@color/text_primary" />
 
@@ -440,334 +396,33 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:text="工具與鍵盤"
+                    android:text="工具箱"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvToolsHint"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:singleLine="true"
+                    android:text="長按拖曳到工具列或排序"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
-            <!-- Enabled Keyboard Modes Row -->
             <LinearLayout
+                android:id="@+id/toolsFolderGrid"
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
+                android:layout_height="0dp"
                 android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/modeOptCj3"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_marginHorizontal="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_toolbar_chip"
-                    android:gravity="center"
-                    android:text="倉頡三代"
-                    android:textColor="@color/chip_text"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/modeOptCj5"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_marginHorizontal="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_toolbar_chip"
-                    android:gravity="center"
-                    android:text="倉頡五代"
-                    android:textColor="@color/chip_text"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/modeOptQuick"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_marginHorizontal="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_toolbar_chip"
-                    android:gravity="center"
-                    android:text="速成"
-                    android:textColor="@color/chip_text"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/modeOptEn"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_marginHorizontal="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_toolbar_chip"
-                    android:gravity="center"
-                    android:text="English"
-                    android:textColor="@color/chip_text"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Tool Tiles Row 1 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginTop="8dp"
                 android:layout_weight="1"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:id="@+id/tileTradSimp"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="繁 / 簡"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTileTradSimpSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="繁體"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileEnZh"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="英中提示"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTileEnZhSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="已開啟"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileSimpleLayout"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="簡約版面"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTileSimpleLayoutSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="已關閉"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileHandwriting"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="手寫輸入"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="中英辨識"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Tool Tiles Row 2 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginBottom="6dp"
-                android:layout_weight="1"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:id="@+id/tileNumberRow"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="數字列"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTileNumberRowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="已開啟"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileClipboard"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="剪貼簿"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="歷史記錄"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileManageModes"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="管理鍵盤"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="啟用與順序"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tileSettings"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_margin="3dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_clip_card"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="鍵盤設定"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="全部選項"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-            </LinearLayout>
+                android:orientation="vertical"
+                android:paddingBottom="6dp" />
         </LinearLayout>
 
         <!-- 3) Google ML Kit Handwriting Panel -->
@@ -1198,6 +853,57 @@
     </FrameLayout>
 
 </LinearLayout>
+
+    <!-- In-window drag-and-drop overlay for customizable Tools Folder / Toolbar -->
+    <View
+        android:id="@+id/dragDropIndicator"
+        android:layout_width="3dp"
+        android:layout_height="28dp"
+        android:background="@drawable/bg_toolbar_chip_active"
+        android:clickable="false"
+        android:elevation="7dp"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/dragGhostView"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_clip_card_pinned"
+        android:clickable="false"
+        android:elevation="8dp"
+        android:focusable="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/ivDragGhostIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:scaleType="fitCenter"
+            android:tint="@color/accent_blue" />
+
+        <TextView
+            android:id="@+id/tvDragGhostBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/accent_blue"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvDragGhostLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:textColor="@color/text_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <!-- Zero-IPC in-layout key press preview bubble -->
     <TextView

@@ -109,6 +109,22 @@ class KeyboardPrefs(context: Context) {
             }
         }
 
+    var toolbarLayout: ToolbarLayout
+        get() = ToolbarLayoutHelper.parse(
+            prefs.getString(KEY_TOOLBAR_PINNED, null),
+            prefs.getString(KEY_TOOLBAR_FOLDER, null),
+        )
+        set(value) {
+            val safe = ToolbarLayoutHelper.parse(
+                ToolbarLayoutHelper.serialize(value.pinned),
+                ToolbarLayoutHelper.serialize(value.folder),
+            )
+            prefs.edit()
+                .putString(KEY_TOOLBAR_PINNED, ToolbarLayoutHelper.serialize(safe.pinned))
+                .putString(KEY_TOOLBAR_FOLDER, ToolbarLayoutHelper.serialize(safe.folder))
+                .apply()
+        }
+
     fun isModeEnabled(mode: InputMode): Boolean = mode in enabledModes
 
     fun setModeEnabled(mode: InputMode, enabled: Boolean): Boolean {
@@ -142,6 +158,8 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_CLIPBOARD_ENABLED = "clipboard_enabled"
         private const val KEY_ENABLED_MODES = "enabled_modes"
+        private const val KEY_TOOLBAR_PINNED = "toolbar_pinned_tools"
+        private const val KEY_TOOLBAR_FOLDER = "toolbar_folder_tools"
         private const val KEY_SIMPLIFIED_OUTPUT = "simplified_output_enabled"
         private const val KEY_CLIPBOARD_DATA = "clipboard_data"
     }

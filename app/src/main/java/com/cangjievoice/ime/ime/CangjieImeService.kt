@@ -1,12 +1,14 @@
 package com.cangjievoice.ime.ime
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -15,12 +17,14 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.SpeechRecognizer
 import android.text.InputType
+import android.text.TextUtils
 import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -28,7 +32,9 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
@@ -62,8 +68,10 @@ import com.cangjievoice.ime.handwriting.HandwritingCanvasView
 import com.cangjievoice.ime.handwriting.HandwritingRecognizer
 import com.cangjievoice.ime.prefs.EnabledModesHelper
 import com.cangjievoice.ime.prefs.KeyboardPrefs
-import com.cangjievoice.ime.ui.KeyboardModesActivity
+import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
+import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
+import kotlin.math.hypot
 import com.cangjievoice.ime.voice.VoiceLanguage
 import com.cangjievoice.ime.voice.VoicePermissionActivity
 import com.cangjievoice.ime.voice.VoiceState
@@ -114,11 +122,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var emojiPanel: View
 
     private lateinit var btnToolsMenu: ImageButton
-    private lateinit var btnTradSimpChip: TextView
-    private lateinit var btnHandwriting: ImageButton
-    private lateinit var btnNumpad: ImageButton
-    private lateinit var btnEmoji: ImageButton
-    private lateinit var btnClipboard: ImageButton
+    private lateinit var topStripContainer: View
+    private lateinit var toolbarMiddleContainer: LinearLayout
+    private lateinit var toolsFolderGrid: LinearLayout
+    private lateinit var tvToolsHint: TextView
+    private lateinit var dragDropIndicator: View
+    private lateinit var dragGhostView: LinearLayout
+    private lateinit var ivDragGhostIcon: ImageView
+    private lateinit var tvDragGhostBadge: TextView
+    private lateinit var tvDragGhostLabel: TextView
     private lateinit var btnQuickPasteChip: TextView
     private lateinit var tvComposing: TextView
     private lateinit var btnExpandCandidates: ImageButton
@@ -129,6 +141,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var tvEmojiEmpty: TextView
     private var micPulseAnimator: AnimatorSet? = null
 
+    private val pinnedToolViews = mutableListOf<Pair<ToolbarTool, View>>()
+    private val folderToolViews = mutableListOf<Pair<ToolbarTool, View>>()
+    private var isToolDragging = false
+    private var draggingTool: ToolbarTool? = null
+    private var dragFromToolbar = false
+    private var dragDropTargetInToolbar = false
+    private var dragDropTargetIndex = 0
+    private var dragPendingRunnable: Runnable? = null
+
     private lateinit var handwritingCanvas: HandwritingCanvasView
     private lateinit var lookupBoxContainer: View
     private lateinit var tvLookupBadge: TextView
@@ -137,20 +158,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var btnHandwritingRetry: TextView
     private var isLookupOnlyMode = false
     private val lookupBuffer = StringBuilder()
-
-    private lateinit var tileTradSimp: View
-    private lateinit var tileEnZh: View
-    private lateinit var tileSimpleLayout: View
-    private lateinit var tileNumberRow: View
-    private lateinit var tvTileTradSimpSub: TextView
-    private lateinit var tvTileEnZhSub: TextView
-    private lateinit var tvTileSimpleLayoutSub: TextView
-    private lateinit var tvTileNumberRowSub: TextView
-
-    private lateinit var modeOptCj3: TextView
-    private lateinit var modeOptCj5: TextView
-    private lateinit var modeOptQuick: TextView
-    private lateinit var modeOptEn: TextView
 
     private lateinit var stripCandidateAdapter: CandidateAdapter
     private lateinit var gridCandidateAdapter: CandidateAdapter
@@ -321,11 +328,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel = view.findViewById(R.id.emojiPanel)
 
         btnToolsMenu = view.findViewById(R.id.btnToolsMenu)
-        btnTradSimpChip = view.findViewById(R.id.btnTradSimpChip)
-        btnHandwriting = view.findViewById(R.id.btnHandwriting)
-        btnNumpad = view.findViewById(R.id.btnNumpad)
-        btnEmoji = view.findViewById(R.id.btnEmoji)
-        btnClipboard = view.findViewById(R.id.btnClipboard)
+        topStripContainer = view.findViewById(R.id.topStripContainer)
+        toolbarMiddleContainer = view.findViewById(R.id.toolbarMiddleContainer)
+        toolsFolderGrid = view.findViewById(R.id.toolsFolderGrid)
+        tvToolsHint = view.findViewById(R.id.tvToolsHint)
+        dragDropIndicator = view.findViewById(R.id.dragDropIndicator)
+        dragGhostView = view.findViewById(R.id.dragGhostView)
+        ivDragGhostIcon = view.findViewById(R.id.ivDragGhostIcon)
+        tvDragGhostBadge = view.findViewById(R.id.tvDragGhostBadge)
+        tvDragGhostLabel = view.findViewById(R.id.tvDragGhostLabel)
         btnQuickPasteChip = view.findViewById(R.id.btnQuickPasteChip)
         tvComposing = view.findViewById(R.id.tvComposing)
         btnExpandCandidates = view.findViewById(R.id.btnExpandCandidates)
@@ -350,15 +361,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         tvLookupInput = view.findViewById(R.id.tvLookupInput)
         btnLookupClear = view.findViewById(R.id.btnLookupClear)
         btnHandwritingRetry = view.findViewById(R.id.btnHandwritingRetry)
-
-        tileTradSimp = view.findViewById(R.id.tileTradSimp)
-        tileEnZh = view.findViewById(R.id.tileEnZh)
-        tileSimpleLayout = view.findViewById(R.id.tileSimpleLayout)
-        tileNumberRow = view.findViewById(R.id.tileNumberRow)
-        tvTileTradSimpSub = view.findViewById(R.id.tvTileTradSimpSub)
-        tvTileEnZhSub = view.findViewById(R.id.tvTileEnZhSub)
-        tvTileSimpleLayoutSub = view.findViewById(R.id.tvTileSimpleLayoutSub)
-        tvTileNumberRowSub = view.findViewById(R.id.tvTileNumberRowSub)
 
         handwritingCanvas.onInkReady = { ink ->
             handwritingRecognizer.recognize(ink) { texts ->
@@ -393,13 +395,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        modeOptCj3 = view.findViewById(R.id.modeOptCj3)
-        modeOptCj5 = view.findViewById(R.id.modeOptCj5)
-        modeOptQuick = view.findViewById(R.id.modeOptQuick)
-        modeOptEn = view.findViewById(R.id.modeOptEn)
-
         setupAdapters(view)
         setupToolbarClicks(view)
+        rebuildToolbar()
+        rebuildToolsFolder()
         refreshTopBarState()
         rebuildKeyboard()
         return view
@@ -460,102 +459,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        btnTradSimpChip.setOnClickListener {
-            onKeyPressFeedback()
-            dismissPredictions()
-            prefs.simplifiedOutputEnabled = !prefs.simplifiedOutputEnabled
-            refreshTopBarState()
-            updateToolsPanelState()
-            rebuildKeyboard()
-            if (composingBuffer.isNotEmpty()) refreshCandidates()
-        }
-
         view.findViewById<ImageButton>(R.id.btnToolsBack).setOnClickListener {
             onKeyPressFeedback()
             showKeyboardTray()
-        }
-
-        tileTradSimp.setOnClickListener {
-            onKeyPressFeedback()
-            prefs.simplifiedOutputEnabled = !prefs.simplifiedOutputEnabled
-            refreshTopBarState()
-            updateToolsPanelState()
-            rebuildKeyboard()
-            if (composingBuffer.isNotEmpty()) refreshCandidates()
-        }
-
-        tileEnZh.setOnClickListener {
-            onKeyPressFeedback()
-            prefs.enToZhHintsEnabled = !prefs.enToZhHintsEnabled
-            updateToolsPanelState()
-            if (composingBuffer.isNotEmpty()) refreshCandidates()
-        }
-
-        tileSimpleLayout.setOnClickListener {
-            onKeyPressFeedback()
-            prefs.simpleLayoutEnabled = !prefs.simpleLayoutEnabled
-            refreshTopBarState()
-            updateToolsPanelState()
-            rebuildKeyboard()
-        }
-
-        view.findViewById<View>(R.id.tileHandwriting).setOnClickListener {
-            onKeyPressFeedback()
-            showHandwritingTray()
-        }
-
-        tileNumberRow.setOnClickListener {
-            onKeyPressFeedback()
-            prefs.numberRowEnabled = !prefs.numberRowEnabled
-            updateToolsPanelState()
-            rebuildKeyboard()
-        }
-
-        view.findViewById<View>(R.id.tileClipboard).setOnClickListener {
-            onKeyPressFeedback()
-            clipboardTracker.captureCurrentClip()
-            showClipboardTray()
-        }
-
-        view.findViewById<View>(R.id.tileManageModes).setOnClickListener {
-            onKeyPressFeedback()
-            showKeyboardTray()
-            startActivity(
-                Intent(this, KeyboardModesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-
-        view.findViewById<View>(R.id.tileSettings).setOnClickListener {
-            onKeyPressFeedback()
-            showKeyboardTray()
-            startActivity(
-                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-
-        btnHandwriting.setOnClickListener {
-            onKeyPressFeedback()
-            if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
-            if (handwritingPanel.visibility == View.VISIBLE) {
-                showKeyboardTray()
-            } else {
-                showHandwritingTray()
-            }
-        }
-
-        btnNumpad.setOnClickListener {
-            onKeyPressFeedback()
-            if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
-            if (composingBuffer.isNotEmpty()) commitRawComposing()
-            currentPage = if (keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD) {
-                KeyboardPage.ALPHA
-            } else {
-                KeyboardPage.NUMPAD
-            }
-            showKeyboardTray()
-            rebuildKeyboard()
-            refreshTopBarState()
-            refreshNumpadCalculator()
         }
 
         lookupBoxContainer.setOnClickListener {
@@ -573,7 +479,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnHandwritingRetry.setOnClickListener {
             onKeyPressFeedback()
             updateLookupBoxUi()
-        prepareHandwritingModel()
+            prepareHandwritingModel()
         }
 
         view.findViewById<TextView>(R.id.btnHwClear).setOnClickListener {
@@ -616,16 +522,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        btnEmoji.setOnClickListener {
-            onKeyPressFeedback()
-            if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
-            if (emojiPanel.visibility == View.VISIBLE) {
-                showKeyboardTray()
-            } else {
-                showEmojiTray()
-            }
-        }
-
         for ((tab, category) in emojiTabs) {
             tab.setOnClickListener {
                 onKeyPressFeedback()
@@ -642,22 +538,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         view.findViewById<ImageButton>(R.id.btnEmojiBackspace).setOnClickListener {
             onKeyPressFeedback()
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        }
-
-        btnClipboard.setOnClickListener {
-            onKeyPressFeedback()
-            if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
-            if (!allowClipboard) {
-                // Ask the receiving app to paste. The IME never reads the clipboard here.
-                currentInputConnection?.performContextMenuAction(android.R.id.paste)
-                return@setOnClickListener
-            }
-            clipboardTracker.captureCurrentClip()
-            if (clipboardPanel.visibility == View.VISIBLE) {
-                showKeyboardTray()
-            } else {
-                showClipboardTray()
-            }
         }
 
         btnQuickPasteChip.setOnClickListener {
@@ -728,11 +608,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onKeyPressFeedback()
             clipboardTracker.clearUnpinned()
         }
-
-        modeOptCj3.setOnClickListener { selectMode(InputMode.CANGJIE_3) }
-        modeOptCj5.setOnClickListener { selectMode(InputMode.CANGJIE_5) }
-        modeOptQuick.setOnClickListener { selectMode(InputMode.QUICK) }
-        modeOptEn.setOnClickListener { selectMode(InputMode.ENGLISH) }
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -1687,7 +1562,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun refreshQuickPasteChip() {
-        if (rootView == null || !::btnQuickPasteChip.isInitialized) return
+        if (rootView == null || !::btnQuickPasteChip.isInitialized || isToolDragging) return
         val candidate = if (allowClipboard) clipboardTracker.getQuickPasteCandidate() else null
         if (candidate != null && prefs.clipboardEnabled && !isVoiceActive && composingBuffer.isEmpty() && !hasInlineAutofill) {
             btnQuickPasteChip.text = if (candidate.isSensitive) {
@@ -1699,8 +1574,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             btnQuickPasteChip.visibility = View.VISIBLE
         } else {
             btnQuickPasteChip.text = ""
-            btnQuickPasteChip.visibility = View.INVISIBLE
+            btnQuickPasteChip.visibility = View.GONE
         }
+        rebuildToolbar()
     }
 
     // --- Tray & UI Helpers ---
@@ -1720,8 +1596,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         refreshTopBarState()
         refreshNumpadCalculator()
     }
@@ -1732,7 +1606,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         isHandwritingActive = false
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
-        updateToolsPanelState()
+        if (!isToolDragging) {
+            rebuildToolsFolder()
+        }
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.VISIBLE
         handwritingPanel.visibility = View.GONE
@@ -1740,9 +1616,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
     }
 
     private fun showHandwritingTray() {
@@ -1760,9 +1633,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
-        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         updateLookupBoxUi()
         prepareHandwritingModel()
         refreshTopBarState()
@@ -1784,9 +1654,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.VISIBLE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
+        if (!isToolDragging) rebuildToolbar()
     }
 
     private fun refreshEmojiGrid() {
@@ -1813,9 +1681,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.GONE
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        if (!isToolDragging) rebuildToolbar()
     }
 
     private fun showClipboardTray() {
@@ -1833,9 +1699,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.VISIBLE
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
-        btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
-        btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        if (!isToolDragging) rebuildToolbar()
     }
 
     private fun evaluateTrailingCalc(): CalcMatch? {
@@ -1876,44 +1740,608 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private fun visibleTools(list: List<ToolbarTool>): List<ToolbarTool> = list.filter { tool ->
+        when (tool) {
+            ToolbarTool.HANDWRITING -> allowTools
+            ToolbarTool.EMOJI, ToolbarTool.SETTINGS, ToolbarTool.TRAD_SIMP -> !passwordField
+            ToolbarTool.NUMPAD, ToolbarTool.CLIPBOARD -> true
+        }
+    }
+
+    private fun isToolActive(tool: ToolbarTool): Boolean = when (tool) {
+        ToolbarTool.TRAD_SIMP -> prefs.simplifiedOutputEnabled
+        ToolbarTool.HANDWRITING -> handwritingPanel.visibility == View.VISIBLE
+        ToolbarTool.NUMPAD -> keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD
+        ToolbarTool.EMOJI -> emojiPanel.visibility == View.VISIBLE
+        ToolbarTool.CLIPBOARD -> clipboardPanel.visibility == View.VISIBLE
+        ToolbarTool.SETTINGS -> false
+    }
+
+    private fun toolIconRes(tool: ToolbarTool): Int = when (tool) {
+        ToolbarTool.TRAD_SIMP -> 0
+        ToolbarTool.HANDWRITING -> R.drawable.ic_draw
+        ToolbarTool.NUMPAD -> R.drawable.ic_numpad
+        ToolbarTool.EMOJI -> R.drawable.ic_emoji
+        ToolbarTool.CLIPBOARD -> if (allowClipboard) R.drawable.ic_clipboard else R.drawable.ic_paste
+        ToolbarTool.SETTINGS -> R.drawable.ic_settings
+    }
+
+    private fun toolDescription(tool: ToolbarTool): String = when (tool) {
+        ToolbarTool.TRAD_SIMP -> if (prefs.simplifiedOutputEnabled) "目前：簡體" else "目前：繁體"
+        ToolbarTool.CLIPBOARD -> if (allowClipboard) "剪貼簿歷史" else "直接貼上"
+        else -> tool.description
+    }
+
+    private fun executeToolbarTool(tool: ToolbarTool) {
+        when (tool) {
+            ToolbarTool.TRAD_SIMP -> {
+                dismissPredictions()
+                prefs.simplifiedOutputEnabled = !prefs.simplifiedOutputEnabled
+                rebuildToolbar()
+                rebuildToolsFolder()
+                rebuildKeyboard()
+                if (composingBuffer.isNotEmpty()) refreshCandidates()
+            }
+            ToolbarTool.HANDWRITING -> {
+                if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+                if (handwritingPanel.visibility == View.VISIBLE) showKeyboardTray() else showHandwritingTray()
+            }
+            ToolbarTool.NUMPAD -> {
+                if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                currentPage = if (keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD) {
+                    KeyboardPage.ALPHA
+                } else {
+                    KeyboardPage.NUMPAD
+                }
+                showKeyboardTray()
+                rebuildKeyboard()
+                refreshTopBarState()
+                refreshNumpadCalculator()
+            }
+            ToolbarTool.EMOJI -> {
+                if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+                if (emojiPanel.visibility == View.VISIBLE) showKeyboardTray() else showEmojiTray()
+            }
+            ToolbarTool.CLIPBOARD -> {
+                if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+                if (!allowClipboard) {
+                    currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                } else {
+                    clipboardTracker.captureCurrentClip()
+                    if (clipboardPanel.visibility == View.VISIBLE) showKeyboardTray() else showClipboardTray()
+                }
+            }
+            ToolbarTool.SETTINGS -> {
+                showKeyboardTray()
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
+    private fun rebuildToolbar() {
+        if (rootView == null || !::toolbarMiddleContainer.isInitialized || isToolDragging) return
+        val quickPasteVisible = btnQuickPasteChip.visibility == View.VISIBLE &&
+            !isVoiceActive && composingBuffer.isEmpty() && !hasInlineAutofill &&
+            allowClipboard && prefs.clipboardEnabled
+        (btnQuickPasteChip.parent as? ViewGroup)?.removeView(btnQuickPasteChip)
+        toolbarMiddleContainer.removeAllViews()
+        pinnedToolViews.clear()
+
+        val dp6 = keyboardBuilder.dp(6f)
+        val dp7 = keyboardBuilder.dp(7f)
+        val dp9 = keyboardBuilder.dp(9f)
+
+        if (passwordField) {
+            val pasteBtn = ImageButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setBackgroundResource(android.R.color.transparent)
+                setImageResource(R.drawable.ic_paste)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp6, dp9, dp6, dp9)
+                setColorFilter(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                contentDescription = "貼上"
+                setOnClickListener {
+                    onKeyPressFeedback()
+                    currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                }
+            }
+            toolbarMiddleContainer.addView(pasteBtn)
+            toolbarMiddleContainer.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 4f)
+            })
+            return
+        }
+
+        if (!prefs.simpleLayoutEnabled) {
+            val pinned = visibleTools(prefs.toolbarLayout.pinned)
+            for (tool in pinned) {
+                val active = isToolActive(tool)
+                val slot = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    val outVal = TypedValue()
+                    context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outVal, true)
+                    setBackgroundResource(outVal.resourceId)
+                    contentDescription = tool.label
+                }
+                if (tool == ToolbarTool.TRAD_SIMP) {
+                    val badge = TextView(this).apply {
+                        text = if (active) "簡" else "繁"
+                        gravity = Gravity.CENTER
+                        setTypeface(null, Typeface.BOLD)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setBackgroundResource(if (active) R.drawable.bg_toolbar_chip_active else R.drawable.bg_toolbar_chip)
+                        setTextColor(
+                            ContextCompat.getColor(
+                                this@CangjieImeService,
+                                if (active) R.color.chip_active_text else R.color.chip_text,
+                            )
+                        )
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ).apply {
+                            setMargins(dp6, dp7, dp6, dp7)
+                        }
+                    }
+                    slot.addView(badge)
+                } else {
+                    val iv = ImageView(this).apply {
+                        setImageResource(toolIconRes(tool))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setPadding(dp6, dp9, dp6, dp9)
+                        setColorFilter(
+                            ContextCompat.getColor(
+                                this@CangjieImeService,
+                                if (active) R.color.accent_blue else R.color.text_secondary,
+                            )
+                        )
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                    }
+                    slot.addView(iv)
+                }
+                attachToolDragTouchListener(slot, tool, fromToolbar = true)
+                toolbarMiddleContainer.addView(slot)
+                pinnedToolViews.add(tool to slot)
+            }
+        }
+
+        val rem = (ToolbarTool.MAX_PINNED - pinnedToolViews.size).coerceAtLeast(0)
+        if (quickPasteVisible) {
+            val chipWeight = if (rem >= 2) rem.toFloat() else 2.2f
+            btnQuickPasteChip.layoutParams = LinearLayout.LayoutParams(
+                0,
+                keyboardBuilder.dp(30f),
+                chipWeight,
+            ).apply {
+                marginStart = keyboardBuilder.dp(4f)
+                marginEnd = keyboardBuilder.dp(4f)
+            }
+            toolbarMiddleContainer.addView(btnQuickPasteChip)
+        } else if (rem > 0) {
+            toolbarMiddleContainer.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, rem.toFloat())
+            })
+        }
+    }
+
+    private fun rebuildToolsFolder() {
+        if (rootView == null || !::toolsFolderGrid.isInitialized || isToolDragging) return
+        toolsFolderGrid.removeAllViews()
+        folderToolViews.clear()
+
+        val items = visibleTools(prefs.toolbarLayout.folder)
+        if (items.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "所有工具已移至工具列\n長按工具列圖示並拖回此處可還原"
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+            }
+            toolsFolderGrid.addView(emptyTv)
+            return
+        }
+
+        val cols = 3
+        val rows = 2
+        val tileMargin = keyboardBuilder.dp(4f)
+        val tilePad = keyboardBuilder.dp(6f)
+
+        for (r in 0 until rows) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f,
+                )
+            }
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                if (idx < items.size) {
+                    val tool = items[idx]
+                    val active = isToolActive(tool)
+                    val tile = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setBackgroundResource(if (active) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
+                        setPadding(tilePad, tilePad, tilePad, tilePad)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
+                        }
+                    }
+
+                    if (tool == ToolbarTool.TRAD_SIMP) {
+                        val badge = TextView(this).apply {
+                            text = "繁 / 簡"
+                            gravity = Gravity.CENTER
+                            setTypeface(null, Typeface.BOLD)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                            setTextColor(
+                                ContextCompat.getColor(
+                                    this@CangjieImeService,
+                                    if (active) R.color.accent_blue else R.color.text_primary,
+                                )
+                            )
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                0,
+                                1.25f,
+                            )
+                        }
+                        tile.addView(badge)
+                    } else {
+                        val icon = ImageView(this).apply {
+                            setImageResource(toolIconRes(tool))
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setPadding(
+                                keyboardBuilder.dp(8f),
+                                keyboardBuilder.dp(6f),
+                                keyboardBuilder.dp(8f),
+                                keyboardBuilder.dp(2f),
+                            )
+                            setColorFilter(
+                                ContextCompat.getColor(
+                                    this@CangjieImeService,
+                                    if (active) R.color.accent_blue else R.color.text_primary,
+                                )
+                            )
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                0,
+                                1.25f,
+                            )
+                        }
+                        tile.addView(icon)
+                    }
+
+                    val titleTv = TextView(this).apply {
+                        text = tool.label
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTypeface(null, Typeface.BOLD)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    }
+                    tile.addView(titleTv)
+
+                    val subTv = TextView(this).apply {
+                        text = toolDescription(tool)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_secondary))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    }
+                    tile.addView(subTv)
+
+                    attachToolDragTouchListener(tile, tool, fromToolbar = false)
+                    rowLayout.addView(tile)
+                    folderToolViews.add(tool to tile)
+                } else {
+                    rowLayout.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
+                        }
+                    })
+                }
+            }
+            toolsFolderGrid.addView(rowLayout)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachToolDragTouchListener(view: View, tool: ToolbarTool, fromToolbar: Boolean) {
+        view.setOnTouchListener { v, event ->
+            val root = rootView ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    val downRawX = event.rawX
+                    val downRawY = event.rawY
+                    v.tag = floatArrayOf(downRawX, downRawY)
+                    dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
+                    if (!passwordField && !prefs.simpleLayoutEnabled) {
+                        val runnable = Runnable {
+                            beginToolDrag(v, tool, fromToolbar, downRawX, downRawY)
+                        }
+                        dragPendingRunnable = runnable
+                        mainHandler.postDelayed(runnable, 320L)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val start = v.tag as? FloatArray ?: return@setOnTouchListener false
+                    val dist = hypot((event.rawX - start[0]).toDouble(), (event.rawY - start[1]).toDouble())
+                    if (!isToolDragging) {
+                        if (dist > keyboardBuilder.dp(18f)) {
+                            dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
+                            dragPendingRunnable = null
+                            v.isPressed = false
+                        }
+                    } else if (draggingTool == tool) {
+                        updateToolDragPosition(root, event.rawX, event.rawY)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
+                    dragPendingRunnable = null
+                    v.isPressed = false
+                    v.alpha = 1f
+                    val start = v.tag as? FloatArray
+                    if (!isToolDragging) {
+                        val dist = if (start != null) {
+                            hypot((event.rawX - start[0]).toDouble(), (event.rawY - start[1]).toDouble())
+                        } else {
+                            0.0
+                        }
+                        if (dist <= keyboardBuilder.dp(24f)) {
+                            onKeyPressFeedback()
+                            executeToolbarTool(tool)
+                        }
+                    } else if (draggingTool == tool) {
+                        finishToolDrag(applyDrop = true)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    dragPendingRunnable?.let { mainHandler.removeCallbacks(it) }
+                    dragPendingRunnable = null
+                    v.isPressed = false
+                    v.alpha = 1f
+                    if (isToolDragging && draggingTool == tool) {
+                        finishToolDrag(applyDrop = false)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun beginToolDrag(
+        sourceView: View,
+        tool: ToolbarTool,
+        fromToolbar: Boolean,
+        rawX: Float,
+        rawY: Float,
+    ) {
+        val root = rootView ?: return
+        dragPendingRunnable = null
+        isToolDragging = true
+        draggingTool = tool
+        dragFromToolbar = fromToolbar
+        sourceView.isPressed = false
+        sourceView.alpha = 0.35f
+        sourceView.parent?.requestDisallowInterceptTouchEvent(true)
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+
+        if (tool == ToolbarTool.TRAD_SIMP) {
+            ivDragGhostIcon.visibility = View.GONE
+            tvDragGhostBadge.visibility = View.VISIBLE
+            tvDragGhostBadge.text = if (prefs.simplifiedOutputEnabled) "簡" else "繁"
+        } else {
+            tvDragGhostBadge.visibility = View.GONE
+            ivDragGhostIcon.visibility = View.VISIBLE
+            ivDragGhostIcon.setImageResource(toolIconRes(tool))
+        }
+        tvDragGhostLabel.text = tool.label
+        dragGhostView.visibility = View.VISIBLE
+
+        if (fromToolbar && toolsPanel.visibility != View.VISIBLE) {
+            dismissPredictions()
+            isHandwritingActive = false
+            quickPunctBar.visibility = View.GONE
+            numpadCalcBar.visibility = View.GONE
+            rebuildToolsFolderForDrag()
+            keyboardRowsContainer.visibility = View.GONE
+            toolsPanel.visibility = View.VISIBLE
+            handwritingPanel.visibility = View.GONE
+            candidateGridOverlay.visibility = View.GONE
+            clipboardPanel.visibility = View.GONE
+            emojiPanel.visibility = View.GONE
+            btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
+        }
+
+        updateToolDragPosition(root, rawX, rawY)
+    }
+
+    private fun rebuildToolsFolderForDrag() {
+        val savedDragging = isToolDragging
+        isToolDragging = false
+        rebuildToolsFolder()
+        isToolDragging = savedDragging
+    }
+
+    private fun updateToolDragPosition(root: View, rawX: Float, rawY: Float) {
+        val rootLoc = IntArray(2)
+        root.getLocationOnScreen(rootLoc)
+        val localX = rawX - rootLoc[0]
+        val localY = rawY - rootLoc[1]
+
+        val ghostW = if (dragGhostView.width > 0) dragGhostView.width else keyboardBuilder.dp(100f)
+        val ghostH = if (dragGhostView.height > 0) dragGhostView.height else keyboardBuilder.dp(36f)
+        dragGhostView.x = (localX - ghostW / 2f).coerceIn(0f, (root.width - ghostW).coerceAtLeast(0).toFloat())
+        dragGhostView.y = (localY - ghostH * 1.25f).coerceIn(0f, (root.height - ghostH).coerceAtLeast(0).toFloat())
+
+        val inToolbarZone = localY <= topStripContainer.bottom + keyboardBuilder.dp(12f)
+        dragDropTargetInToolbar = inToolbarZone
+
+        val indicatorW = if (dragDropIndicator.width > 0) dragDropIndicator.width else keyboardBuilder.dp(3f)
+        val indicatorH = if (dragDropIndicator.height > 0) dragDropIndicator.height else keyboardBuilder.dp(28f)
+
+        if (inToolbarZone) {
+            idleStrip.setBackgroundResource(R.drawable.bg_clip_card_pinned)
+            tvToolsHint.text = "放開以移至工具列"
+            var insertIdx = pinnedToolViews.size
+            for ((i, pair) in pinnedToolViews.withIndex()) {
+                val loc = IntArray(2)
+                pair.second.getLocationOnScreen(loc)
+                val midX = (loc[0] - rootLoc[0]) + pair.second.width / 2f
+                if (localX < midX) {
+                    insertIdx = i
+                    break
+                }
+            }
+            dragDropTargetIndex = insertIdx
+            val stripLoc = IntArray(2)
+            idleStrip.getLocationOnScreen(stripLoc)
+            val centerY = (stripLoc[1] - rootLoc[1]) + (idleStrip.height - indicatorH) / 2f
+            val indicatorX = when {
+                pinnedToolViews.isEmpty() -> {
+                    val midLoc = IntArray(2)
+                    toolbarMiddleContainer.getLocationOnScreen(midLoc)
+                    (midLoc[0] - rootLoc[0]) + keyboardBuilder.dp(8f).toFloat()
+                }
+                insertIdx < pinnedToolViews.size -> {
+                    val loc = IntArray(2)
+                    pinnedToolViews[insertIdx].second.getLocationOnScreen(loc)
+                    (loc[0] - rootLoc[0]) - indicatorW / 2f
+                }
+                else -> {
+                    val loc = IntArray(2)
+                    val lastV = pinnedToolViews.last().second
+                    lastV.getLocationOnScreen(loc)
+                    (loc[0] - rootLoc[0]) + lastV.width - indicatorW / 2f
+                }
+            }
+            dragDropIndicator.x = indicatorX.coerceIn(0f, (root.width - indicatorW).coerceAtLeast(0).toFloat())
+            dragDropIndicator.y = centerY.coerceAtLeast(0f)
+            dragDropIndicator.visibility = View.VISIBLE
+        } else {
+            idleStrip.background = null
+            tvToolsHint.text = "放開以移回工具箱或排序"
+            val gridLoc = IntArray(2)
+            toolsFolderGrid.getLocationOnScreen(gridLoc)
+            val gridLeft = gridLoc[0] - rootLoc[0]
+            val gridTop = gridLoc[1] - rootLoc[1]
+            val gridW = toolsFolderGrid.width.coerceAtLeast(1)
+            val gridH = toolsFolderGrid.height.coerceAtLeast(1)
+            val col = (((localX - gridLeft) / (gridW / 3f)).toInt()).coerceIn(0, 2)
+            val row = (((localY - gridTop) / (gridH / 2f)).toInt()).coerceIn(0, 1)
+            val rawSlot = (row * 3 + col).coerceIn(0, folderToolViews.size)
+            dragDropTargetIndex = rawSlot
+            val targetX = gridLeft + col * (gridW / 3f) + keyboardBuilder.dp(2f)
+            val targetY = gridTop + row * (gridH / 2f) + (gridH / 2f - indicatorH) / 2f
+            dragDropIndicator.x = targetX.coerceIn(0f, (root.width - indicatorW).coerceAtLeast(0).toFloat())
+            dragDropIndicator.y = targetY.coerceAtLeast(0f)
+            dragDropIndicator.visibility = View.VISIBLE
+        }
+    }
+
+    private fun finishToolDrag(applyDrop: Boolean) {
+        val tool = draggingTool
+        val fromToolbar = dragFromToolbar
+        val toToolbar = dragDropTargetInToolbar
+        val targetVisIdx = dragDropTargetIndex
+
+        isToolDragging = false
+        draggingTool = null
+        dragGhostView.visibility = View.GONE
+        dragDropIndicator.visibility = View.GONE
+        idleStrip.background = null
+        tvToolsHint.text = "長按拖曳到工具列或排序"
+
+        if (applyDrop && tool != null) {
+            val current = prefs.toolbarLayout
+            val updated = if (toToolbar) {
+                val targetList = pinnedToolViews.map { it.first }
+                val mappedIdx = mapVisualDropIndex(current.pinned, targetList, tool, targetVisIdx, sameList = fromToolbar)
+                if (fromToolbar) {
+                    ToolbarLayoutHelper.reorderToolbar(current, tool, mappedIdx)
+                } else {
+                    ToolbarLayoutHelper.pinToToolbar(current, tool, mappedIdx)
+                }
+            } else {
+                val targetList = folderToolViews.map { it.first }
+                val mappedIdx = mapVisualDropIndex(current.folder, targetList, tool, targetVisIdx, sameList = !fromToolbar)
+                if (!fromToolbar) {
+                    ToolbarLayoutHelper.reorderFolder(current, tool, mappedIdx)
+                } else {
+                    ToolbarLayoutHelper.moveToFolder(current, tool, mappedIdx)
+                }
+            }
+            prefs.toolbarLayout = updated
+            onKeyPressFeedback()
+        }
+
+        rebuildToolbar()
+        rebuildToolsFolder()
+        refreshTopBarState()
+    }
+
+    private fun mapVisualDropIndex(
+        fullList: List<ToolbarTool>,
+        visibleList: List<ToolbarTool>,
+        movingTool: ToolbarTool,
+        visIdx: Int,
+        sameList: Boolean,
+    ): Int {
+        val filteredVisible = if (sameList) {
+            val origVisIdx = visibleList.indexOf(movingTool)
+            val adj = if (origVisIdx in 0 until visIdx) visIdx - 1 else visIdx
+            visibleList.filterNot { it == movingTool } to adj.coerceIn(0, (visibleList.size - 1).coerceAtLeast(0))
+        } else {
+            visibleList to visIdx.coerceIn(0, visibleList.size)
+        }
+        val (cleanVis, idx) = filteredVisible
+        val cleanFull = fullList.filterNot { it == movingTool }
+        return if (idx >= cleanVis.size) {
+            cleanFull.size
+        } else {
+            val anchor = cleanVis[idx]
+            val pos = cleanFull.indexOf(anchor)
+            if (pos >= 0) pos else cleanFull.size
+        }
+    }
+
     private fun refreshTopBarState() {
         if (rootView == null || !::idleStrip.isInitialized) return
-        val simple = prefs.simpleLayoutEnabled
-        val isSimp = prefs.simplifiedOutputEnabled
-        btnTradSimpChip.text = if (isSimp) "簡" else "繁"
-        btnTradSimpChip.setBackgroundResource(
-            if (isSimp) R.drawable.bg_toolbar_chip_active else R.drawable.bg_toolbar_chip
-        )
-        btnTradSimpChip.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (isSimp) R.color.chip_active_text else R.color.chip_text
-            )
-        )
-        btnTradSimpChip.visibility = if (currentMode.isChinese && !simple) View.VISIBLE else View.GONE
         val mediaVisibility = if (allowTools) View.VISIBLE else View.GONE
         rootView?.findViewById<View>(R.id.btnMicIdle)?.visibility = mediaVisibility
         rootView?.findViewById<View>(R.id.btnMicComposing)?.visibility = mediaVisibility
         rootView?.findViewById<View>(R.id.btnMicAutofill)?.visibility = mediaVisibility
-        rootView?.findViewById<View>(R.id.tileHandwriting)?.visibility = mediaVisibility
-        rootView?.findViewById<View>(R.id.tileClipboard)?.visibility = if (allowClipboard) View.VISIBLE else View.GONE
         btnToolsMenu.visibility = if (passwordField) View.GONE else View.VISIBLE
-        btnHandwriting.visibility = if (simple) View.GONE else mediaVisibility
-        btnNumpad.visibility = if (simple) View.GONE else View.VISIBLE
-        btnNumpad.setColorFilter(
-            ContextCompat.getColor(
-                this,
-                if (keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD) {
-                    R.color.accent_blue
-                } else {
-                    R.color.text_secondary
-                }
-            )
-        )
-        btnEmoji.visibility = if (simple || passwordField) View.GONE else View.VISIBLE
-        btnClipboard.visibility = if (simple && !passwordField) View.GONE else View.VISIBLE
-        btnClipboard.contentDescription = if (allowClipboard) "剪貼簿" else "貼上"
-        btnClipboard.setImageResource(if (allowClipboard) R.drawable.ic_clipboard else R.drawable.ic_paste)
+        if (!isToolDragging) {
+            rebuildToolbar()
+        }
 
         when {
             isVoiceActive -> {
@@ -1944,41 +2372,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 refreshQuickPasteChip()
             }
         }
-    }
-
-    private fun updateToolsPanelState() {
-        if (rootView == null || !::modeOptCj3.isInitialized) return
-        val enabled = prefs.enabledModes
-        val pairs = listOf(
-            modeOptCj3 to InputMode.CANGJIE_3,
-            modeOptCj5 to InputMode.CANGJIE_5,
-            modeOptQuick to InputMode.QUICK,
-            modeOptEn to InputMode.ENGLISH,
-        )
-        for ((tv, mode) in pairs) {
-            tv.visibility = if (mode in enabled) View.VISIBLE else View.GONE
-            val active = mode == currentMode
-            tv.setBackgroundResource(if (active) R.drawable.bg_toolbar_chip_active else R.drawable.bg_toolbar_chip)
-            tv.setTextColor(
-                ContextCompat.getColor(this, if (active) R.color.chip_active_text else R.color.chip_text)
-            )
-        }
-
-        val isSimp = prefs.simplifiedOutputEnabled
-        tileTradSimp.setBackgroundResource(if (isSimp) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
-        tvTileTradSimpSub.text = if (isSimp) "簡體" else "繁體"
-
-        val enZhOn = prefs.enToZhHintsEnabled
-        tileEnZh.setBackgroundResource(if (enZhOn) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
-        tvTileEnZhSub.text = if (enZhOn) "已開啟" else "已關閉"
-
-        val simpleOn = prefs.simpleLayoutEnabled
-        tileSimpleLayout.setBackgroundResource(if (simpleOn) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
-        tvTileSimpleLayoutSub.text = if (simpleOn) "已開啟" else "已關閉"
-
-        val numOn = prefs.numberRowEnabled
-        tileNumberRow.setBackgroundResource(if (numOn) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
-        tvTileNumberRowSub.text = if (numOn) "已開啟" else "已關閉"
     }
 
     private fun isEmailOrUriField(): Boolean {
