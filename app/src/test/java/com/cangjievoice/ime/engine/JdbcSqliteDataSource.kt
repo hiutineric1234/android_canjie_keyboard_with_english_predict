@@ -14,6 +14,14 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
         conn = DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}")
     }
 
+    override fun loadChinesePhrases(): List<String> = buildList {
+        conn.createStatement().use { statement ->
+            statement.executeQuery(PHRASE_SQL).use { rows ->
+                while (rows.next()) add(rows.getString(1))
+            }
+        }
+    }
+
     override fun queryCangjieExact(table: String, code: String, limit: Int): List<CangjieRow> {
         val sql = "SELECT code, ch, score FROM $table WHERE code = ? ORDER BY score DESC, ord ASC LIMIT ?"
         val out = mutableListOf<CangjieRow>()
@@ -181,6 +189,16 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
             }
         }
         return map
+    }
+
+    override fun lookupCangjieCode(table: String, ch: String): String? {
+        val sql = "SELECT code FROM $table WHERE ch = ? ORDER BY is_primary DESC, ord ASC LIMIT 1"
+        conn.prepareStatement(sql).use { ps ->
+            ps.setString(1, ch)
+            ps.executeQuery().use { rs ->
+                return if (rs.next()) rs.getString(1) else null
+            }
+        }
     }
 
     override fun close() {

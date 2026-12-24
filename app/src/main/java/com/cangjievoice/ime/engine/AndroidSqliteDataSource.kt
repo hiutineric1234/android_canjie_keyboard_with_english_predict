@@ -68,6 +68,12 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         }
     }
 
+    override fun loadChinesePhrases(): List<String> = buildList {
+        requireDb().rawQuery(PHRASE_SQL, null).use { cursor ->
+            while (cursor.moveToNext()) add(cursor.getString(0))
+        }
+    }
+
     override fun queryCangjieExact(table: String, code: String, limit: Int): List<CangjieRow> {
         val safeTable = sanitizeTable(table)
         val sql = "SELECT code, ch, score FROM $safeTable WHERE code = ? ORDER BY score DESC, ord ASC LIMIT ?"
@@ -218,6 +224,14 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
             }
         }
         return map
+    }
+
+    override fun lookupCangjieCode(table: String, ch: String): String? {
+        val safeTable = sanitizeTable(table)
+        val sql = "SELECT code FROM $safeTable WHERE ch = ? ORDER BY is_primary DESC, ord ASC LIMIT 1"
+        requireDb().rawQuery(sql, arrayOf(ch)).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
     }
 
     private fun sanitizeTable(table: String): String = when (table) {

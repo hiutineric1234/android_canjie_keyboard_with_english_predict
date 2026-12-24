@@ -2,10 +2,18 @@
 
 A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie 3 / Cangjie 5 / Quick (速成)**, **inline English prediction + `英→中` Cangjie hints**, **Traditional ↔ Simplified Chinese**, **inline voice typing**, **Google ML Kit handwriting**, **clipboard history**, and **Bitwarden / inline autofill support**.
 
+## Privacy and Bitwarden
+
+- Run `gradlew.bat assembleOffline` for a local, non-debuggable APK signed with the development key. The offline build removes internet, network-state and microphone permissions. It disables voice, handwriting, clipboard history and emoji history updates, while retaining dictionary predictions and Android inline Autofill. It shares the standard app ID. Use a private release signing key before distributing.
+- In Android password and PIN fields, keys commit directly. The keyboard skips predictions, key previews, voice, handwriting and cursor reads. It requests secure display for its own window in private fields and throughout the offline build. The receiving app controls its own screen and field classification.
+- Android 11+ can display [Bitwarden Autofill](https://bitwarden.com/help/auto-fill-android/) in both builds. Prefer Autofill. The paste shortcut in password fields asks the destination editor to paste and depends on that editor supporting Paste.
+- Standard builds default to clipboard history off. If enabled, ordinary clips are saved locally without encryption while the keyboard is active in ordinary fields or when you open history. Disabling history does not erase previous entries. Apps may omit sensitive flags. System voice recognition may use a network service.
+
 ## Features
 - **Input Modes**: Cangjie 3 (`倉頡三代`), Cangjie 5 (`倉頡五代`), Quick (`速成`), and dedicated English (`EN`).
   - Manage which modes are enabled in **Settings → 使用中的鍵盤** (`KeyboardModesActivity`).
   - **Spacebar gestures**: swipe left/right to cycle enabled modes; long-press to open Android's keyboard picker.
+- **Offline Chinese next-word suggestions (聯想)**. In Cangjie 3, Cangjie 5 or Quick, select `你` and tap `好`, then `嗎`. Tap × to dismiss, keep typing a new code, or press space to insert a space. The strip uses up to three preceding characters, with common Cantonese and Mandarin phrases followed by completions from the bundled dictionary. It respects Simplified output and skips passwords and fields that disable suggestions. No typing history is saved by the predictor.
 - **Inline English Prediction & `英→中` Hints**: Type English words right inside Cangjie/Quick mode with frequency-ranked suggestions and Traditional/Simplified Chinese equivalents showing Cangjie radical hints.
 - **Traditional ↔ Simplified (`繁 / 簡`)**: 1-tap top-bar toggle backed by an offline CC-CEDICT `trad_simp` table (`3,496` mappings).
 - **Inline Voice Typing**: Direct live dictation into the active text field (Cantonese `yue-Hant-HK`, Traditional Chinese `zh-TW`, English `en-US`) with a simple pulsing mic indicator — no popups, no overlay, no IME switching.
@@ -14,7 +22,7 @@ A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie
 - **Clipboard History & Inline Autofill**:
   - 2-column clipboard panel with pin/unpin, delete, and clear unpinned.
   - Android 11+ Inline Autofill chips (`Bitwarden`, Google Password Manager, OTP) directly in the top bar.
-  - Sensitive copied values (`EXTRA_IS_SENSITIVE`) appear briefly as a masked **`🔑 ••••••••`** 1-tap paste pill in memory only (never saved to history).
+  - With history enabled, clips marked `EXTRA_IS_SENSITIVE` show a masked paste shortcut. Only temporary metadata is kept. The destination app performs the paste.
 - **Gboard-Style UX & Speed**:
   - Material You Light/Dark themes, edge-to-edge zero-dead-zone `<inset>` hitboxes, Row 2 `A`/`L` stagger hit absorption, configurable **鍵盤高度** (`緊湊` / `標準` / `較高` / `超高`).
   - Dedicated `1–0` top number row, long-press symbols on all `A–Z` keys (`Z` keeps `*` wildcard), and optional **簡約鍵盤版面** mode.

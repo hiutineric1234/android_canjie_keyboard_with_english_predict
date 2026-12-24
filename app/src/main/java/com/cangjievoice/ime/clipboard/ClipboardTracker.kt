@@ -12,25 +12,29 @@ data class QuickPasteCandidate(
 )
 
 class ClipboardTracker(
-    private val context: Context,
+    context: Context,
     private val prefs: KeyboardPrefs,
     private val onHistoryUpdated: () -> Unit = {},
 ) {
     private val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    private var store: ClipboardHistoryStore = ClipboardHistoryStore.deserialize(prefs.clipboardSerialized)
+    private val store by lazy { ClipboardHistoryStore.deserialize(prefs.clipboardSerialized) }
     private var lastConsumedQuickPasteId: Long = -1L
     private var listenerRegistered = false
 
-    // Temporary in-memory-only holder for sensitive clips (e.g. Bitwarden password/TOTP copy).
+    // Metadata only. The receiving editor handles the actual paste.
     // NEVER saved into ClipboardHistoryStore or SharedPreferences.
     private var transientSensitiveClip: ClipboardItem? = null
     private var nextSensitiveId: Long = -100L
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        val hadSensitiveClip = transientSensitiveClip != null
+        transientSensitiveClip = null
         captureCurrentClip()
+        if (hadSensitiveClip && transientSensitiveClip == null) onHistoryUpdated()
     }
 
     fun start() {
+        if (!prefs.clipboardEnabled) return
         if (!listenerRegistered) {
             try {
                 manager?.addPrimaryClipChangedListener(clipListener)
@@ -38,7 +42,6 @@ class ClipboardTracker(
             } catch (_: Exception) {
             }
         }
-        captureCurrentClip()
     }
 
     fun stop() {
@@ -53,7 +56,7 @@ class ClipboardTracker(
     }
 
     fun captureCurrentClip() {
-        if (!prefs.clipboardEnabled) return
+        if (!listenerRegistered || !prefs.clipboardEnabled) return
         val cm = manager ?: return
         val clip = try {
             cm.primaryClip
@@ -62,20 +65,11 @@ class ClipboardTracker(
         } ?: return
 
         if (clip.itemCount <= 0) return
-        val text = try {
-            clip.getItemAt(0).coerceToText(context)?.toString()
-        } catch (_: Exception) {
-            null
-        } ?: return
-
-        if (text.isBlank()) return
-
-        val desc = clip.description
-        if (desc != null && isSensitive(desc)) {
-            if (transientSensitiveClip?.text != text) {
+        if (isSensitive(clip.description)) {
+            if (transientSensitiveClip == null) {
                 transientSensitiveClip = ClipboardItem(
                     id = nextSensitiveId--,
-                    text = text.take(ClipboardHistoryStore.MAX_ITEM_LENGTH),
+                    text = "",
                     timestamp = System.currentTimeMillis(),
                     isPinned = false,
                 )
@@ -83,6 +77,14 @@ class ClipboardTracker(
             }
             return
         }
+        transientSensitiveClip = null
+        val text = try {
+            clip.getItemAt(0).text?.toString()
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        if (text.isBlank()) return
 
         val existingLatest = store.latestItem()
         if (existingLatest != null && existingLatest.text == text.take(ClipboardHistoryStore.MAX_ITEM_LENGTH)) {
@@ -102,14 +104,15 @@ class ClipboardTracker(
         }
     }
 
-    fun getItems(): List<ClipboardItem> = store.getAll()
+    fun getItems(): List<ClipboardItem> =
+        if (listenerRegistered && prefs.clipboardEnabled) store.getAll() else emptyList()
 
     /**
      * Returns either a fresh sensitive clip (60s TTL, masked, memory-only) or a fresh normal clip
      * (3m TTL) for Gboard's 1-tap quick-paste pill in the idle top strip, preferring whichever is newer.
      */
     fun getQuickPasteCandidate(nowMs: Long = System.currentTimeMillis()): QuickPasteCandidate? {
-        if (!prefs.clipboardEnabled) return null
+        if (!listenerRegistered || !prefs.clipboardEnabled) return null
 
         val sensitive = transientSensitiveClip?.takeIf {
             it.id != lastConsumedQuickPasteId && (nowMs - it.timestamp) <= SENSITIVE_PASTE_TTL_MS

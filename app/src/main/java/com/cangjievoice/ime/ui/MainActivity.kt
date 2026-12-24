@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.databinding.ActivityMainBinding
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.prefs.KeyboardHeight
@@ -44,12 +45,20 @@ class MainActivity : AppCompatActivity() {
 
         setupButtons()
         setupSettings()
+        if (offlineBuild) {
+            binding.tvSubtitle.text = "離線版 · 無網絡及麥克風權限 · 不記錄剪貼簿"
+            (binding.tvStatusMic.parent as View).visibility = View.GONE
+            binding.spVoiceLang.visibility = View.GONE
+            binding.tvVoiceLabel.visibility = View.GONE
+            binding.swClipboard.visibility = View.GONE
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatusChecklist()
         refreshEnabledModesUi()
+        syncSwitchStates()
     }
 
     private fun setupButtons() {
@@ -109,50 +118,54 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
-        binding.swInlineEnglish.isChecked = prefs.inlineEnglishEnabled
+        syncSwitchStates()
         binding.swInlineEnglish.setOnCheckedChangeListener { _, checked ->
             prefs.inlineEnglishEnabled = checked
         }
 
-        binding.swEnToZh.isChecked = prefs.enToZhHintsEnabled
         binding.swEnToZh.setOnCheckedChangeListener { _, checked ->
             prefs.enToZhHintsEnabled = checked
         }
 
-        binding.swSimplifiedOutput.isChecked = prefs.simplifiedOutputEnabled
         binding.swSimplifiedOutput.setOnCheckedChangeListener { _, checked ->
             prefs.simplifiedOutputEnabled = checked
         }
 
-        binding.swClipboard.isChecked = prefs.clipboardEnabled
         binding.swClipboard.setOnCheckedChangeListener { _, checked ->
             prefs.clipboardEnabled = checked
         }
 
-        binding.swKeyPreview.isChecked = prefs.keyPreviewEnabled
         binding.swKeyPreview.setOnCheckedChangeListener { _, checked ->
             prefs.keyPreviewEnabled = checked
         }
 
-        binding.swNumberRow.isChecked = prefs.numberRowEnabled
         binding.swNumberRow.setOnCheckedChangeListener { _, checked ->
             prefs.numberRowEnabled = checked
         }
 
-        binding.swSimpleLayout.isChecked = prefs.simpleLayoutEnabled
         binding.swSimpleLayout.setOnCheckedChangeListener { _, checked ->
             prefs.simpleLayoutEnabled = checked
         }
 
-        binding.swAutoCap.isChecked = prefs.autoCapitalize
         binding.swAutoCap.setOnCheckedChangeListener { _, checked ->
             prefs.autoCapitalize = checked
         }
 
-        binding.swHaptic.isChecked = prefs.hapticFeedback
         binding.swHaptic.setOnCheckedChangeListener { _, checked ->
             prefs.hapticFeedback = checked
         }
+    }
+
+    private fun syncSwitchStates() {
+        binding.swInlineEnglish.isChecked = prefs.inlineEnglishEnabled
+        binding.swEnToZh.isChecked = prefs.enToZhHintsEnabled
+        binding.swSimplifiedOutput.isChecked = prefs.simplifiedOutputEnabled
+        binding.swClipboard.isChecked = prefs.clipboardEnabled
+        binding.swKeyPreview.isChecked = prefs.keyPreviewEnabled
+        binding.swNumberRow.isChecked = prefs.numberRowEnabled
+        binding.swSimpleLayout.isChecked = prefs.simpleLayoutEnabled
+        binding.swAutoCap.isChecked = prefs.autoCapitalize
+        binding.swHaptic.isChecked = prefs.hapticFeedback
     }
 
     private fun refreshEnabledModesUi() {

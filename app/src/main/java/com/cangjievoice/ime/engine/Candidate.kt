@@ -3,6 +3,7 @@ package com.cangjievoice.ime.engine
 enum class CandidateType {
     CANGJIE_EXACT,
     CANGJIE_PREFIX,
+    NEXT_WORD,
     ENGLISH_WORD,
     EN_TO_ZH,
 }

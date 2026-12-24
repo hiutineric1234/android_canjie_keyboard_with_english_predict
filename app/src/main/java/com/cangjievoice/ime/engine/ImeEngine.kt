@@ -10,6 +10,70 @@ class ImeEngine(
     @Volatile
     private var tradSimpConverter: TradSimpConverter? = null
 
+    private val cj3LookupCache = HashMap<Char, String>()
+    private val cj5LookupCache = HashMap<Char, String>()
+
+    fun lookupCharCode(ch: Char, useCj5: Boolean = false): String? {
+        val cache = if (useCj5) cj5LookupCache else cj3LookupCache
+        synchronized(cache) {
+            cache[ch]?.let { return it.ifEmpty { null } }
+        }
+        val primary = if (useCj5) "cangjie5" else "cangjie3"
+        val fallback = if (useCj5) "cangjie3" else "cangjie5"
+        val code = dataSource.lookupCangjieCode(primary, ch.toString())
+            ?: dataSource.lookupCangjieCode(fallback, ch.toString())
+            ?: ""
+        synchronized(cache) {
+            cache[ch] = code
+        }
+        return code.ifEmpty { null }
+    }
+
+    fun reverseLookupRadicals(text: String, useCj5: Boolean = false): String {
+        val parts = ArrayList<String>(text.length)
+        for (ch in text) {
+            if (isCjkChar(ch)) {
+                val code = lookupCharCode(ch, useCj5)
+                if (!code.isNullOrEmpty()) {
+                    parts.add(CangjieRadicals.codeToRadicals(code))
+                }
+            }
+        }
+        return parts.joinToString(" ")
+    }
+
+    fun reverseLookupFormatted(text: String, useCj5: Boolean = false): String {
+        val cjkChars = text.filter { isCjkChar(it) }
+        if (cjkChars.isEmpty()) return ""
+        if (cjkChars.length == 1) {
+            val ch = cjkChars[0]
+            val code = lookupCharCode(ch, useCj5) ?: return "$ch：查無倉頡碼"
+            val rad = CangjieRadicals.codeToRadicals(code)
+            val upper = code.uppercase(Locale.ROOT)
+            val quickPart = if (code.length >= 2) {
+                val q = "${code.first()}${code.last()}"
+                " · 速成 ${CangjieRadicals.codeToRadicals(q)}"
+            } else {
+                ""
+            }
+            return "$ch：$rad ($upper)$quickPart"
+        }
+        val items = cjkChars.map { ch ->
+            val code = lookupCharCode(ch, useCj5)
+            if (code.isNullOrEmpty()) {
+                "$ch(?)"
+            } else {
+                "${CangjieRadicals.codeToRadicals(code)}(${code.uppercase(Locale.ROOT)})"
+            }
+        }
+        return "$cjkChars：${items.joinToString(" ")}"
+    }
+
+    private fun isCjkChar(ch: Char): Boolean {
+        val cp = ch.code
+        return cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF || cp in 0xF900..0xFAFF
+    }
+
     fun toSimplified(text: String): String {
         val conv = tradSimpConverter ?: synchronized(this) {
             tradSimpConverter ?: TradSimpConverter(dataSource.loadTradToSimpMap()).also {
@@ -18,6 +82,12 @@ class ImeEngine(
         }
         return conv.toSimplified(text)
     }
+
+    // Build once on the lookup worker. No user text is stored in this index.
+    private val predictor by lazy { ChinesePredictor(dataSource.loadChinesePhrases(), ::toSimplified) }
+
+    fun predictNext(context: String, simplified: Boolean = false): List<Candidate> =
+        predictor.predict(context, simplified)
 
     fun query(
         rawInput: String,

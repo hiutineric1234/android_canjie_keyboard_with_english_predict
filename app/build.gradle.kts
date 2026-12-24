@@ -16,6 +16,12 @@ android {
     }
 
     buildTypes {
+        create("offline") {
+            // Locally installable, with debugging disabled. Use a release key for distribution.
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += "release"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -36,6 +42,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
     androidResources {

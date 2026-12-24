@@ -23,6 +23,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
@@ -42,6 +43,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.clipboard.ClipboardAdapter
 import com.cangjievoice.ime.clipboard.ClipboardItem
 import com.cangjievoice.ime.clipboard.ClipboardTracker
@@ -98,6 +100,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var autofillStrip: View
     private lateinit var autofillChipContainer: LinearLayout
     private lateinit var quickPunctBar: LinearLayout
+    private lateinit var numpadCalcBar: View
+    private lateinit var tvCalcPreview: TextView
+    private lateinit var calcIdleChips: View
+    private lateinit var calcResultChips: View
+    private lateinit var btnCalcReplace: TextView
+    private lateinit var btnCalcAppend: TextView
     private lateinit var keyboardRowsContainer: LinearLayout
     private lateinit var toolsPanel: View
     private lateinit var handwritingPanel: View
@@ -108,6 +116,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var btnToolsMenu: ImageButton
     private lateinit var btnTradSimpChip: TextView
     private lateinit var btnHandwriting: ImageButton
+    private lateinit var btnNumpad: ImageButton
     private lateinit var btnEmoji: ImageButton
     private lateinit var btnClipboard: ImageButton
     private lateinit var btnQuickPasteChip: TextView
@@ -121,8 +130,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var micPulseAnimator: AnimatorSet? = null
 
     private lateinit var handwritingCanvas: HandwritingCanvasView
-    private lateinit var tvHandwritingStatus: TextView
+    private lateinit var lookupBoxContainer: View
+    private lateinit var tvLookupBadge: TextView
+    private lateinit var tvLookupInput: TextView
+    private lateinit var btnLookupClear: ImageButton
     private lateinit var btnHandwritingRetry: TextView
+    private var isLookupOnlyMode = false
+    private val lookupBuffer = StringBuilder()
 
     private lateinit var tileTradSimp: View
     private lateinit var tileEnZh: View
@@ -155,7 +169,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private val composingBuffer = StringBuilder()
     private var currentCandidates: List<Candidate> = emptyList()
-    private var cachedBeforeCursor: String = ""
+    private var currentCalcMatch: CalcMatch? = null
+    private var privacy = InputPrivacy.PRIVATE
+    private val privateField get() = privacy != InputPrivacy.NORMAL
+    private val passwordField get() = privacy == InputPrivacy.PASSWORD
+    private val allowTools get() = !privateField && !offlineBuild
+    private val allowClipboard get() = allowTools && prefs.clipboardEnabled
+    private var predictionJob: Job? = null
+    private var predictionSeed: String? = null
+    private var showingPredictions = false
     private var hasInlineAutofill = false
     private var autofillResponseSeq = 0
     private var isVoiceActive = false
@@ -178,7 +200,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 refreshQuickPasteChip()
             }
         }
-        clipboardTracker.start()
 
         voiceController = VoiceTypingController(
             context = this,
@@ -263,6 +284,35 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         autofillStrip = view.findViewById(R.id.autofillStrip)
         autofillChipContainer = view.findViewById(R.id.autofillChipContainer)
         quickPunctBar = view.findViewById(R.id.quickPunctBar)
+        numpadCalcBar = view.findViewById(R.id.numpadCalcBar)
+        tvCalcPreview = view.findViewById(R.id.tvCalcPreview)
+        calcIdleChips = view.findViewById(R.id.calcIdleChips)
+        calcResultChips = view.findViewById(R.id.calcResultChips)
+        btnCalcReplace = view.findViewById(R.id.btnCalcReplace)
+        btnCalcAppend = view.findViewById(R.id.btnCalcAppend)
+        view.findViewById<TextView>(R.id.btnCalcLParen).setOnClickListener {
+            onKeyPressFeedback()
+            onSymbolKey("(")
+        }
+        view.findViewById<TextView>(R.id.btnCalcRParen).setOnClickListener {
+            onKeyPressFeedback()
+            onSymbolKey(")")
+        }
+        view.findViewById<TextView>(R.id.btnCalcComma).setOnClickListener {
+            onKeyPressFeedback()
+            onSymbolKey(",")
+        }
+        btnCalcReplace.setOnClickListener {
+            val match = currentCalcMatch ?: return@setOnClickListener
+            onKeyPressFeedback()
+            applyCalcReplace(match)
+        }
+        btnCalcAppend.setOnClickListener {
+            val match = currentCalcMatch ?: return@setOnClickListener
+            onKeyPressFeedback()
+            currentInputConnection?.commitText("=${match.result}", 1)
+            refreshNumpadCalculator()
+        }
         keyboardRowsContainer = view.findViewById(R.id.keyboardRowsContainer)
         toolsPanel = view.findViewById(R.id.toolsPanel)
         handwritingPanel = view.findViewById(R.id.handwritingPanel)
@@ -273,6 +323,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnToolsMenu = view.findViewById(R.id.btnToolsMenu)
         btnTradSimpChip = view.findViewById(R.id.btnTradSimpChip)
         btnHandwriting = view.findViewById(R.id.btnHandwriting)
+        btnNumpad = view.findViewById(R.id.btnNumpad)
         btnEmoji = view.findViewById(R.id.btnEmoji)
         btnClipboard = view.findViewById(R.id.btnClipboard)
         btnQuickPasteChip = view.findViewById(R.id.btnQuickPasteChip)
@@ -294,7 +345,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         )
 
         handwritingCanvas = view.findViewById(R.id.handwritingCanvas)
-        tvHandwritingStatus = view.findViewById(R.id.tvHandwritingStatus)
+        lookupBoxContainer = view.findViewById(R.id.lookupBoxContainer)
+        tvLookupBadge = view.findViewById(R.id.tvLookupBadge)
+        tvLookupInput = view.findViewById(R.id.tvLookupInput)
+        btnLookupClear = view.findViewById(R.id.btnLookupClear)
         btnHandwritingRetry = view.findViewById(R.id.btnHandwritingRetry)
 
         tileTradSimp = view.findViewById(R.id.tileTradSimp)
@@ -309,15 +363,33 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         handwritingCanvas.onInkReady = { ink ->
             handwritingRecognizer.recognize(ink) { texts ->
                 if (!isHandwritingActive || !handwritingCanvas.hasStrokes()) return@recognize
-                val mapped = texts.map { s ->
-                    val out = if (prefs.simplifiedOutputEnabled && dbReady) engine.toSimplified(s) else s
-                    Candidate(text = out, type = CandidateType.CANGJIE_EXACT)
-                }.distinctBy { it.text }
-                currentCandidates = mapped
-                tvComposing.text = "手寫"
-                stripCandidateAdapter.submitList(mapped)
-                btnExpandCandidates.visibility = if (mapped.size > 6) View.VISIBLE else View.INVISIBLE
-                refreshTopBarState()
+                val simplified = prefs.simplifiedOutputEnabled
+                val useCj5 = currentMode == InputMode.CANGJIE_5
+                serviceScope.launch {
+                    val mapped = withContext(Dispatchers.IO) {
+                        texts.map { s ->
+                            val out = if (simplified && dbReady) engine.toSimplified(s) else s
+                            val hint = if (dbReady) engine.reverseLookupRadicals(out, useCj5) else ""
+                            Candidate(text = out, type = CandidateType.CANGJIE_EXACT, hint = hint)
+                        }.distinctBy { it.text }
+                    }
+                    if (!isHandwritingActive || !handwritingCanvas.hasStrokes()) return@launch
+                    currentCandidates = mapped
+                    tvComposing.text = if (isLookupOnlyMode) "查碼" else "手寫"
+                    stripCandidateAdapter.submitList(mapped)
+                    btnExpandCandidates.visibility = if (mapped.size > 6) View.VISIBLE else View.INVISIBLE
+                    if (!isLookupOnlyMode && mapped.isNotEmpty() && dbReady) {
+                        val formatted = withContext(Dispatchers.IO) {
+                            engine.reverseLookupFormatted(mapped.first().text, useCj5)
+                        }
+                        if (formatted.isNotEmpty()) {
+                            tvLookupInput.text = formatted
+                            tvLookupInput.setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+                            btnLookupClear.visibility = View.VISIBLE
+                        }
+                    }
+                    refreshTopBarState()
+                }
             }
         }
 
@@ -365,7 +437,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onKeyPressFeedback()
             if (composingBuffer.isNotEmpty()) commitRawComposing()
             currentInputConnection?.commitText(emoji, 1)
-            prefs.recentEmojis = EmojiData.updateRecent(prefs.recentEmojis, emoji)
+            if (!privateField && !offlineBuild) prefs.recentEmojis = EmojiData.updateRecent(prefs.recentEmojis, emoji)
             if (activeEmojiCategory == EmojiCategory.RECENT) {
                 refreshEmojiGrid()
             }
@@ -390,6 +462,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         btnTradSimpChip.setOnClickListener {
             onKeyPressFeedback()
+            dismissPredictions()
             prefs.simplifiedOutputEnabled = !prefs.simplifiedOutputEnabled
             refreshTopBarState()
             updateToolsPanelState()
@@ -470,14 +543,37 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        view.findViewById<ImageButton>(R.id.btnHandwritingBack).setOnClickListener {
+        btnNumpad.setOnClickListener {
             onKeyPressFeedback()
+            if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+            if (composingBuffer.isNotEmpty()) commitRawComposing()
+            currentPage = if (keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD) {
+                KeyboardPage.ALPHA
+            } else {
+                KeyboardPage.NUMPAD
+            }
             showKeyboardTray()
+            rebuildKeyboard()
+            refreshTopBarState()
+            refreshNumpadCalculator()
+        }
+
+        lookupBoxContainer.setOnClickListener {
+            onKeyPressFeedback()
+            toggleLookupOnlyMode()
+        }
+
+        btnLookupClear.setOnClickListener {
+            onKeyPressFeedback()
+            lookupBuffer.setLength(0)
+            clearHandwritingStroke()
+            updateLookupBoxUi()
         }
 
         btnHandwritingRetry.setOnClickListener {
             onKeyPressFeedback()
-            prepareHandwritingModel()
+            updateLookupBoxUi()
+        prepareHandwritingModel()
         }
 
         view.findViewById<TextView>(R.id.btnHwClear).setOnClickListener {
@@ -551,6 +647,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnClipboard.setOnClickListener {
             onKeyPressFeedback()
             if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+            if (!allowClipboard) {
+                // Ask the receiving app to paste. The IME never reads the clipboard here.
+                currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                return@setOnClickListener
+            }
             clipboardTracker.captureCurrentClip()
             if (clipboardPanel.visibility == View.VISIBLE) {
                 showKeyboardTray()
@@ -562,7 +663,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnQuickPasteChip.setOnClickListener {
             val candidate = clipboardTracker.getQuickPasteCandidate() ?: return@setOnClickListener
             onKeyPressFeedback()
-            pasteClipboardItem(candidate.item)
+            if (candidate.isSensitive) {
+                currentInputConnection?.performContextMenuAction(android.R.id.paste)
+                clipboardTracker.markQuickPasteUsed(candidate.item.id)
+                refreshQuickPasteChip()
+            } else {
+                pasteClipboardItem(candidate.item)
+            }
         }
 
         view.findViewById<ImageButton>(R.id.btnAutofillDismiss).setOnClickListener {
@@ -598,7 +705,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         btnExpandCandidates.setOnClickListener {
             onKeyPressFeedback()
-            if (candidateGridOverlay.visibility == View.VISIBLE) {
+            if (showingPredictions) {
+                dismissPredictions()
+            } else if (candidateGridOverlay.visibility == View.VISIBLE) {
                 showKeyboardTray()
             } else {
                 showCandidateGridTray()
@@ -626,18 +735,42 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         modeOptEn.setOnClickListener { selectMode(InputMode.ENGLISH) }
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        privacy = InputPrivacy.classify(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0)
+        clipboardTracker.stop()
+        if (isVoiceActive) {
+            voicePartialText = ""
+            stopVoiceTyping(keepStatusBriefly = false)
+        }
+        dismissPredictions()
+        queryJob?.cancel()
+        if (privateField || offlineBuild) {
+            window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         currentEditorInfo = info
+        if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
+        stripCandidateAdapter.submitList(emptyList())
+        gridCandidateAdapter.submitList(emptyList())
+        tvComposing.text = ""
+        lastSpaceTapMs = 0L
+        shiftState = ShiftState.OFF
+        shiftAutoSet = false
+        lastShiftTapMs = 0L
+        turnedOffAutoCapAtMs = 0L
         composingBuffer.setLength(0)
         currentCandidates = emptyList()
         currentPage = KeyboardPage.ALPHA
         if (rootView != null) {
             quickPunctBar.visibility = View.GONE
         }
-        if (!restarting) {
-            clearAutofillStrip()
-        }
+        if (!restarting) clearAutofillStrip()
         stopVoiceTyping(keepStatusBriefly = false)
         showKeyboardTray()
 
@@ -647,11 +780,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         when {
             inputClass == InputType.TYPE_CLASS_NUMBER || inputClass == InputType.TYPE_CLASS_PHONE -> {
                 currentMode = InputMode.ENGLISH
-                currentPage = KeyboardPage.SYMBOLS_1
+                currentPage = KeyboardPage.NUMPAD
             }
-            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            passwordField ||
                 variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_URI -> {
@@ -663,21 +794,28 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
-        clipboardTracker.captureCurrentClip()
+        if (allowClipboard) clipboardTracker.start()
+        refreshClipboardUi()
         updateAutoCapitalization()
         refreshTopBarState()
         refreshQuickPasteChip()
         rebuildKeyboard()
+        refreshNumpadCalculator()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        dismissPredictions()
+        clipboardTracker.stop()
+        clearAutofillStrip()
         super.onFinishInputView(finishingInput)
         if (::keyboardBuilder.isInitialized) {
             keyboardBuilder.dismissPopups()
         }
         stopVoiceTyping(keepStatusBriefly = false)
+        // The editor already contains the composing text. Never insert it again
+        // after the framework has finished the span during a focus change.
         if (composingBuffer.isNotEmpty()) {
-            commitRawComposing()
+            clearComposing()
         }
     }
 
@@ -696,6 +834,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun selectMode(mode: InputMode) {
+        if (passwordField) return
+        dismissPredictions()
         if (composingBuffer.isNotEmpty()) {
             commitRawComposing()
         }
@@ -722,6 +862,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onLetterKey(letter: Char) {
+        dismissPredictions()
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         quickPunctBar.visibility = View.GONE
 
@@ -730,7 +871,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         } else {
             letter.lowercaseChar()
         }
-        composingBuffer.append(ch)
+        // Password characters go straight to the editor, never through the candidate pipeline.
+        val direct = passwordField || (privateField && !currentMode.isChinese)
+        if (direct) currentInputConnection?.commitText(ch.toString(), 1)
+        else composingBuffer.append(ch)
         if (!currentMode.isChinese && shiftState == ShiftState.ON) {
             shiftState = ShiftState.OFF
             shiftAutoSet = false
@@ -738,6 +882,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             keyboardBuilder.updateShiftUi(shiftState)
         }
 
+        if (direct) return
         syncComposingToField()
         refreshCandidates()
     }
@@ -746,7 +891,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         quickPunctBar.visibility = View.GONE
 
-        if (text == "*" && currentMode.isChinese) {
+        dismissPredictions()
+        if (text == "*" && currentMode.isChinese && currentPage == KeyboardPage.ALPHA) {
             composingBuffer.append('*')
             syncComposingToField()
             refreshCandidates()
@@ -755,14 +901,26 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         if (composingBuffer.isNotEmpty()) {
             commitFirstOrRaw()
+            dismissPredictions()
+        }
+        if (text == "=" && currentPage == KeyboardPage.NUMPAD && !passwordField) {
+            val match = evaluateTrailingCalc()
+            if (match != null) {
+                applyCalcReplace(match)
+                return
+            }
         }
         currentInputConnection?.commitText(text, 1)
-        if (!currentMode.isChinese && currentPage != KeyboardPage.ALPHA && text.length == 1 && text[0] in ".?!") {
+        if (!currentMode.isChinese && shiftState != ShiftState.LOCKED) {
+            val prev = shiftState
             updateAutoCapitalization()
+            if (shiftState != prev) keyboardBuilder.updateShiftUi(shiftState)
         }
+        refreshNumpadCalculator()
     }
 
     override fun onBackspace() {
+        dismissPredictions()
         quickPunctBar.visibility = View.GONE
         if (isVoiceActive) {
             if (voicePartialText.isNotEmpty()) {
@@ -790,10 +948,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (currentPage == KeyboardPage.NUMPAD) {
+            mainHandler.postDelayed({ refreshNumpadCalculator() }, 25L)
+        }
     }
 
     override fun onBackspaceReleased() {
-        if (!currentMode.isChinese && composingBuffer.isEmpty()) {
+        if (!privateField && !currentMode.isChinese && composingBuffer.isEmpty()) {
             mainHandler.postDelayed({
                 val prev = shiftState
                 updateAutoCapitalization()
@@ -813,9 +974,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             return
         }
 
+        dismissPredictions()
         // Gboard double-space period shortcut in English mode
         val now = System.currentTimeMillis()
-        if (!currentMode.isChinese && now - lastSpaceTapMs < 350L) {
+        if (!privateField && !currentMode.isChinese && now - lastSpaceTapMs < 350L) {
             val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
             if (before.endsWith(" ") && before.length >= 2 && before[before.length - 2].isLetterOrDigit()) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
@@ -828,9 +990,16 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         lastSpaceTapMs = now
         currentInputConnection?.commitText(" ", 1)
+        if (!privateField && !currentMode.isChinese && shiftState != ShiftState.LOCKED) {
+            val prev = shiftState
+            updateAutoCapitalization()
+            if (shiftState != prev) keyboardBuilder.updateShiftUi(shiftState)
+        }
+        refreshNumpadCalculator()
     }
 
     override fun onEnter() {
+        dismissPredictions()
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         quickPunctBar.visibility = View.GONE
 
@@ -846,6 +1015,18 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             currentInputConnection?.performEditorAction(action)
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            if (!privateField && !currentMode.isChinese) {
+                mainHandler.postDelayed({
+                    if (composingBuffer.isEmpty()) {
+                        val prev = shiftState
+                        updateAutoCapitalization()
+                        if (shiftState != prev) keyboardBuilder.updateShiftUi(shiftState)
+                    }
+                }, 25L)
+            }
+            if (currentPage == KeyboardPage.NUMPAD) {
+                mainHandler.postDelayed({ refreshNumpadCalculator() }, 25L)
+            }
         }
     }
 
@@ -914,9 +1095,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onPageChange(page: KeyboardPage) {
+        dismissPredictions()
         currentPage = page
         quickPunctBar.visibility = View.GONE
         rebuildKeyboard()
+        refreshTopBarState()
+        refreshNumpadCalculator()
     }
 
     override fun onShowQuickPunctuation(items: List<String>) {
@@ -949,7 +1133,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    override fun isKeyPreviewEnabled(): Boolean = prefs.keyPreviewEnabled
+    override fun isKeyPreviewEnabled(): Boolean = !privateField && prefs.keyPreviewEnabled
 
     private fun syncComposingToField() {
         val display = if (currentMode.isChinese) {
@@ -964,7 +1148,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun refreshCandidates() {
         val raw = composingBuffer.toString()
-        if (raw.isEmpty() || !dbReady) {
+        if (passwordField || raw.isEmpty() || !dbReady) {
             currentCandidates = emptyList()
             stripCandidateAdapter.submitList(emptyList())
             gridCandidateAdapter.submitList(emptyList())
@@ -972,7 +1156,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         val mode = currentMode
-        val isFirstChar = raw.length == 1
+        // A fast space must never accept a result for an earlier code.
+        currentCandidates = emptyList()
+        stripCandidateAdapter.submitList(emptyList())
+        btnExpandCandidates.visibility = View.INVISIBLE
         val capMode = when {
             shiftState == ShiftState.LOCKED || (raw.length > 1 && raw.all { it.isUpperCase() }) -> CapitalizeMode.ALL_UPPER
             raw[0].isUpperCase() -> CapitalizeMode.FIRST_UPPER
@@ -989,10 +1176,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         queryJob?.cancel()
         queryJob = serviceScope.launch {
             val results = withContext(Dispatchers.IO) {
-                if (isFirstChar) {
-                    cachedBeforeCursor = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty()
-                }
-                engine.query(rawInput = raw, mode = mode, options = options, beforeCursorText = cachedBeforeCursor)
+                engine.query(rawInput = raw, mode = mode, options = options)
             }
             if (composingBuffer.toString() != raw) return@launch
             currentCandidates = results
@@ -1005,28 +1189,171 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun commitCandidate(candidate: Candidate) {
+        if (passwordField) return
         onKeyPressFeedback()
         val text = if (candidate.appendSpace) "${candidate.text} " else candidate.text
-        currentInputConnection?.commitText(text, 1)
+        if (isHandwritingActive && isLookupOnlyMode) {
+            appendToLookupBuffer(candidate.text)
+            clearHandwritingStroke()
+            return
+        }
+        dismissPredictions()
+        val committed = currentInputConnection?.commitText(text, 1) == true
         if (isHandwritingActive) {
             clearHandwritingStroke()
             return
         }
         clearComposing()
+        if (committed && currentMode.isChinese && candidate.type != CandidateType.ENGLISH_WORD) {
+            requestPredictions(text)
+        }
         if (!currentMode.isChinese) {
             updateAutoCapitalization()
             keyboardBuilder.updateShiftUi(shiftState)
         }
     }
 
+    private fun requestPredictions(seed: String) {
+        if (privateField || currentEditorInfo?.inputType?.and(InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return
+        val connection = currentInputConnection ?: return
+        val simplified = prefs.simplifiedOutputEnabled
+        predictionSeed = seed
+        predictionJob?.cancel()
+        predictionJob = serviceScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                val context = connection.getTextBeforeCursor(3, 0)?.toString() ?: seed
+                if (context.endsWith(seed.takeLast(3))) engine.predictNext(context, simplified)
+                else emptyList()
+            }
+            if (results.isEmpty()) {
+                dismissPredictions()
+                return@launch
+            }
+            // Keep suggestions separate from composing candidates: space stays a space.
+            showingPredictions = true
+            tvComposing.text = if (simplified) "联想" else "聯想"
+            stripCandidateAdapter.submitList(results)
+            rootView?.findViewById<RecyclerView>(R.id.rvCandidates)?.scrollToPosition(0)
+            btnExpandCandidates.setImageResource(R.drawable.ic_close)
+            btnExpandCandidates.contentDescription = "關閉聯想"
+            btnExpandCandidates.visibility = View.VISIBLE
+            refreshTopBarState()
+        }
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // setComposingText(..., 1) leaves the caret at the end. A tap inside
+        // the word, a range selection or an editor ending composition breaks that contract.
+        if (composingBuffer.isNotEmpty() &&
+            (newSelStart != newSelEnd || newSelEnd != candidatesEnd || candidatesEnd < 0)
+        ) {
+            // Keep the displayed text and the editor's selection. Re-committing the
+            // buffer here would move the caret or overwrite the selected text.
+            clearComposing()
+            currentInputConnection?.finishComposingText()
+            return
+        }
+        if (composingBuffer.isEmpty() && !privateField && !currentMode.isChinese &&
+            newSelStart == newSelEnd && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)
+        ) {
+            val prev = shiftState
+            updateAutoCapitalization()
+            if (shiftState != prev) keyboardBuilder.updateShiftUi(shiftState)
+        }
+        if (currentPage == KeyboardPage.NUMPAD) {
+            refreshNumpadCalculator()
+        }
+        val seed = predictionSeed ?: return
+        if (newSelStart != newSelEnd) dismissPredictions()
+        else if (oldSelEnd != newSelEnd) requestPredictions(seed)
+    }
+
+    private fun dismissPredictions() {
+        predictionSeed = null
+        predictionJob?.cancel()
+        predictionJob = null
+        if (!showingPredictions) return
+        showingPredictions = false
+        stripCandidateAdapter.submitList(emptyList())
+        btnExpandCandidates.setImageResource(R.drawable.ic_expand)
+        btnExpandCandidates.contentDescription = "展開候選字"
+        btnExpandCandidates.visibility = View.INVISIBLE
+        refreshTopBarState()
+    }
+
     private fun commitTopHandwritingIfAny(): Boolean {
         val top = currentCandidates.firstOrNull()
         if (handwritingCanvas.hasStrokes() && top != null) {
-            currentInputConnection?.commitText(top.text, 1)
+            if (isLookupOnlyMode) {
+                appendToLookupBuffer(top.text)
+            } else {
+                currentInputConnection?.commitText(top.text, 1)
+            }
             clearHandwritingStroke()
             return true
         }
         return false
+    }
+
+    private fun toggleLookupOnlyMode() {
+        isLookupOnlyMode = !isLookupOnlyMode
+        if (isLookupOnlyMode && lookupBuffer.isEmpty()) {
+            val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+            val tailCjk = before.filter { it.code in 0x3400..0x9FFF }
+            if (tailCjk.isNotEmpty()) {
+                lookupBuffer.append(tailCjk.takeLast(3))
+            }
+        }
+        updateLookupBoxUi()
+    }
+
+    private fun appendToLookupBuffer(text: String) {
+        if (lookupBuffer.length > 10) {
+            lookupBuffer.setLength(0)
+        }
+        lookupBuffer.append(text.trim())
+        updateLookupBoxUi()
+    }
+
+    private fun updateLookupBoxUi() {
+        if (rootView == null || !::lookupBoxContainer.isInitialized) return
+        val useCj5 = currentMode == InputMode.CANGJIE_5
+        if (isLookupOnlyMode) {
+            lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card_pinned)
+            tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip_active)
+            tvLookupBadge.setTextColor(ContextCompat.getColor(this, R.color.chip_active_text))
+            tvLookupBadge.text = "查碼中"
+        } else {
+            lookupBoxContainer.setBackgroundResource(R.drawable.bg_clip_card)
+            tvLookupBadge.setBackgroundResource(R.drawable.bg_toolbar_chip)
+            tvLookupBadge.setTextColor(ContextCompat.getColor(this, R.color.chip_text))
+            tvLookupBadge.text = "查碼"
+        }
+
+        val query = lookupBuffer.toString()
+        if (query.isNotEmpty() && dbReady) {
+            btnLookupClear.visibility = View.VISIBLE
+            serviceScope.launch {
+                val formatted = withContext(Dispatchers.IO) {
+                    engine.reverseLookupFormatted(query, useCj5)
+                }
+                if (lookupBuffer.toString() != query) return@launch
+                tvLookupInput.text = formatted.ifEmpty { query }
+                tvLookupInput.setTextColor(ContextCompat.getColor(this@CangjieImeService, R.color.text_primary))
+            }
+        } else if (isLookupOnlyMode) {
+            btnLookupClear.visibility = View.GONE
+            tvLookupInput.text = "手寫字即可查倉頡碼（不送出）"
+            tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+        } else {
+            btnLookupClear.visibility = View.GONE
+            tvLookupInput.text = "點此查碼，或直接手寫顯示倉頡碼"
+            tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+        }
     }
 
     private fun clearHandwritingStroke() {
@@ -1040,23 +1367,23 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun prepareHandwritingModel() {
+        if (!allowTools) return
         btnHandwritingRetry.visibility = View.GONE
-        tvHandwritingStatus.text = "準備手寫模型中…"
         handwritingRecognizer.ensureModelReady(
             onStatus = { msg ->
-                if (::tvHandwritingStatus.isInitialized) {
-                    tvHandwritingStatus.text = msg
+                if (::tvLookupInput.isInitialized) {
+                    tvLookupInput.text = msg
+                    tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 }
             },
             onReady = {
-                if (::tvHandwritingStatus.isInitialized) {
-                    tvHandwritingStatus.text = "請在下方手寫（支援中文與英文）"
-                    btnHandwritingRetry.visibility = View.GONE
-                }
+                btnHandwritingRetry.visibility = View.GONE
+                updateLookupBoxUi()
             },
             onError = { err ->
-                if (::tvHandwritingStatus.isInitialized) {
-                    tvHandwritingStatus.text = err
+                if (::tvLookupInput.isInitialized) {
+                    tvLookupInput.text = err
+                    tvLookupInput.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
                     btnHandwritingRetry.visibility = View.VISIBLE
                 }
             },
@@ -1085,6 +1412,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private fun clearComposing() {
         queryJob?.cancel()
         composingBuffer.setLength(0)
+        tvComposing.text = ""
         currentCandidates = emptyList()
         stripCandidateAdapter.submitList(emptyList())
         gridCandidateAdapter.submitList(emptyList())
@@ -1095,6 +1423,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     // --- Inline Gboard-style voice typing (zero popup, zero overlay, zero IME switching) ---
 
     private fun toggleVoiceTyping() {
+        if (!allowTools) return
+        dismissPredictions()
         if (isVoiceActive) {
             stopVoiceTyping(keepStatusBriefly = false)
             return
@@ -1230,6 +1560,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     // --- Clipboard ---
 
     private fun pasteClipboardItem(item: ClipboardItem) {
+        if (!allowClipboard) return
         if (composingBuffer.isNotEmpty()) {
             commitRawComposing()
         }
@@ -1254,6 +1585,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val minHeight = (30 * density).toInt()
         val maxHeight = (38 * density).toInt()
         val minWidth = (48 * density).toInt()
+        val maxWidth = resources.displayMetrics.widthPixels.coerceAtLeast(minWidth)
         val chipPadH = (10 * density).toInt()
 
         val textPrimary = ContextCompat.getColor(this, R.color.chip_text)
@@ -1297,7 +1629,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         val spec = InlinePresentationSpec.Builder(
             Size(minWidth, minHeight),
-            Size(ViewGroup.LayoutParams.WRAP_CONTENT, maxHeight)
+            Size(maxWidth, maxHeight)
         )
             .setStyle(styles)
             .build()
@@ -1356,7 +1688,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun refreshQuickPasteChip() {
         if (rootView == null || !::btnQuickPasteChip.isInitialized) return
-        val candidate = clipboardTracker.getQuickPasteCandidate()
+        val candidate = if (allowClipboard) clipboardTracker.getQuickPasteCandidate() else null
         if (candidate != null && prefs.clipboardEnabled && !isVoiceActive && composingBuffer.isEmpty() && !hasInlineAutofill) {
             btnQuickPasteChip.text = if (candidate.isSensitive) {
                 "🔑 ••••••••"
@@ -1366,6 +1698,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
             btnQuickPasteChip.visibility = View.VISIBLE
         } else {
+            btnQuickPasteChip.text = ""
             btnQuickPasteChip.visibility = View.INVISIBLE
         }
     }
@@ -1376,6 +1709,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
         val wasHw = isHandwritingActive
         isHandwritingActive = false
+        isLookupOnlyMode = false
         if (wasHw) {
             clearHandwritingStroke()
         }
@@ -1389,12 +1723,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         refreshTopBarState()
+        refreshNumpadCalculator()
     }
 
     private fun showToolsTray() {
+        dismissPredictions()
         if (rootView == null || !::toolsPanel.isInitialized) return
         isHandwritingActive = false
         quickPunctBar.visibility = View.GONE
+        numpadCalcBar.visibility = View.GONE
         updateToolsPanelState()
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.VISIBLE
@@ -1404,13 +1741,17 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
     }
 
     private fun showHandwritingTray() {
+        if (!allowTools) return
+        dismissPredictions()
         if (rootView == null || !::handwritingPanel.isInitialized) return
         if (composingBuffer.isNotEmpty()) commitRawComposing()
         quickPunctBar.visibility = View.GONE
+        numpadCalcBar.visibility = View.GONE
         isHandwritingActive = true
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.GONE
@@ -1420,16 +1761,20 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
+        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        updateLookupBoxUi()
         prepareHandwritingModel()
         refreshTopBarState()
     }
 
     private fun showEmojiTray() {
+        dismissPredictions()
         if (rootView == null || !::emojiPanel.isInitialized) return
         if (composingBuffer.isNotEmpty()) commitRawComposing()
         isHandwritingActive = false
         quickPunctBar.visibility = View.GONE
+        numpadCalcBar.visibility = View.GONE
         activeEmojiCategory = if (prefs.recentEmojis.isNotEmpty()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
         refreshEmojiGrid()
         keyboardRowsContainer.visibility = View.GONE
@@ -1440,6 +1785,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel.visibility = View.VISIBLE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.accent_blue))
     }
 
@@ -1458,6 +1804,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun showCandidateGridTray() {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
+        numpadCalcBar.visibility = View.GONE
         gridCandidateAdapter.submitList(currentCandidates)
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.GONE
@@ -1467,13 +1814,17 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
     }
 
     private fun showClipboardTray() {
+        if (!allowClipboard) return
+        dismissPredictions()
         if (rootView == null || !::clipboardPanel.isInitialized) return
         isHandwritingActive = false
         quickPunctBar.visibility = View.GONE
+        numpadCalcBar.visibility = View.GONE
         refreshClipboardUi()
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.GONE
@@ -1483,7 +1834,46 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         emojiPanel.visibility = View.GONE
         btnToolsMenu.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
         btnHandwriting.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+        btnNumpad.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
         btnEmoji.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+    }
+
+    private fun evaluateTrailingCalc(): CalcMatch? {
+        val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        return SimpleCalculator.extractTrailingExpression(before)
+    }
+
+    private fun applyCalcReplace(match: CalcMatch) {
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(match.expression.length, 0)
+        ic.commitText(match.result, 1)
+        ic.endBatchEdit()
+        refreshNumpadCalculator()
+    }
+
+    private fun refreshNumpadCalculator() {
+        if (rootView == null || !::numpadCalcBar.isInitialized) return
+        if (keyboardRowsContainer.visibility != View.VISIBLE || currentPage != KeyboardPage.NUMPAD || passwordField) {
+            numpadCalcBar.visibility = View.GONE
+            currentCalcMatch = null
+            return
+        }
+        numpadCalcBar.visibility = View.VISIBLE
+        val match = evaluateTrailingCalc()
+        currentCalcMatch = match
+        if (match != null) {
+            tvCalcPreview.text = "${match.expression} = ${match.result}"
+            tvCalcPreview.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            btnCalcReplace.text = "= ${match.result}"
+            calcIdleChips.visibility = View.GONE
+            calcResultChips.visibility = View.VISIBLE
+        } else {
+            tvCalcPreview.text = "計算機：輸入算式（如 12+34*2）"
+            tvCalcPreview.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            calcIdleChips.visibility = View.VISIBLE
+            calcResultChips.visibility = View.GONE
+        }
     }
 
     private fun refreshTopBarState() {
@@ -1501,9 +1891,29 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             )
         )
         btnTradSimpChip.visibility = if (currentMode.isChinese && !simple) View.VISIBLE else View.GONE
-        btnHandwriting.visibility = if (simple) View.GONE else View.VISIBLE
-        btnEmoji.visibility = if (simple) View.GONE else View.VISIBLE
-        btnClipboard.visibility = if (simple) View.GONE else View.VISIBLE
+        val mediaVisibility = if (allowTools) View.VISIBLE else View.GONE
+        rootView?.findViewById<View>(R.id.btnMicIdle)?.visibility = mediaVisibility
+        rootView?.findViewById<View>(R.id.btnMicComposing)?.visibility = mediaVisibility
+        rootView?.findViewById<View>(R.id.btnMicAutofill)?.visibility = mediaVisibility
+        rootView?.findViewById<View>(R.id.tileHandwriting)?.visibility = mediaVisibility
+        rootView?.findViewById<View>(R.id.tileClipboard)?.visibility = if (allowClipboard) View.VISIBLE else View.GONE
+        btnToolsMenu.visibility = if (passwordField) View.GONE else View.VISIBLE
+        btnHandwriting.visibility = if (simple) View.GONE else mediaVisibility
+        btnNumpad.visibility = if (simple) View.GONE else View.VISIBLE
+        btnNumpad.setColorFilter(
+            ContextCompat.getColor(
+                this,
+                if (keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD) {
+                    R.color.accent_blue
+                } else {
+                    R.color.text_secondary
+                }
+            )
+        )
+        btnEmoji.visibility = if (simple || passwordField) View.GONE else View.VISIBLE
+        btnClipboard.visibility = if (simple && !passwordField) View.GONE else View.VISIBLE
+        btnClipboard.contentDescription = if (allowClipboard) "剪貼簿" else "貼上"
+        btnClipboard.setImageResource(if (allowClipboard) R.drawable.ic_clipboard else R.drawable.ic_paste)
 
         when {
             isVoiceActive -> {
@@ -1512,7 +1922,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 voiceStrip.visibility = View.VISIBLE
                 autofillStrip.visibility = View.GONE
             }
-            composingBuffer.isNotEmpty() || (isHandwritingActive && currentCandidates.isNotEmpty()) -> {
+            showingPredictions || composingBuffer.isNotEmpty() || (isHandwritingActive && currentCandidates.isNotEmpty()) -> {
                 if (composingStrip.visibility != View.VISIBLE) {
                     idleStrip.visibility = View.GONE
                     composingStrip.visibility = View.VISIBLE
@@ -1571,21 +1981,33 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         tvTileNumberRowSub.text = if (numOn) "已開啟" else "已關閉"
     }
 
+    private fun isEmailOrUriField(): Boolean {
+        val inputType = currentEditorInfo?.inputType ?: 0
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return inputClass == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_URI
+            )
+    }
+
     private fun updateAutoCapitalization() {
-        if (currentMode.isChinese) {
+        if (privateField || currentMode.isChinese) {
             shiftState = ShiftState.OFF
             shiftAutoSet = false
             return
         }
         if (shiftState == ShiftState.LOCKED) return
         if (!prefs.autoCapitalize) {
-            shiftState = ShiftState.OFF
-            shiftAutoSet = false
+            if (shiftAutoSet) {
+                shiftState = ShiftState.OFF
+                shiftAutoSet = false
+            }
             return
         }
-        val before = currentInputConnection?.getTextBeforeCursor(3, 0)?.toString().orEmpty()
-        val trimmedEnd = before.trimEnd(' ')
-        if (trimmedEnd.isEmpty() || trimmedEnd.last() in ".!?\n") {
+        val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+        if (AutoCapHelper.shouldAutoCapitalize(before, autoCapEnabled = true, isEmailOrUri = isEmailOrUriField())) {
             shiftState = ShiftState.ON
             shiftAutoSet = true
         } else {
@@ -1601,7 +2023,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private fun rebuildKeyboard() {
         if (rootView == null || !::keyboardRowsContainer.isInitialized || !::keyboardBuilder.isInitialized) return
         val (enterLabel, useIcon) = resolveEnterAction()
-        val spaceLabel = if (currentMode.isChinese && prefs.simplifiedOutputEnabled) {
+        val spaceLabel = if (passwordField) "密碼" else if (currentMode.isChinese && prefs.simplifiedOutputEnabled) {
             "${currentMode.spaceLabel}·簡"
         } else {
             currentMode.spaceLabel
@@ -1614,7 +2036,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             shiftState = shiftState,
             enterLabel = enterLabel,
             useEnterIcon = useIcon,
-            showSwipeArrows = prefs.enabledModes.size > 1,
+            showSwipeArrows = !passwordField && prefs.enabledModes.size > 1,
             showNumberRow = prefs.numberRowEnabled,
             spaceLabel = spaceLabel,
             rowHeightDp = kbHeight.rowHeightDp,

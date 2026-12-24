@@ -29,6 +29,35 @@ class ImeEngineTest {
     }
 
     @Test
+    fun predictionChainsWithoutRepeatingThePrefix() {
+        val choices = engine.predictNext("你")
+        assertEquals("好", choices.first().text)
+        assertTrue(choices.any { it.text == "哋" })
+        assertTrue(choices.all { it.type == CandidateType.NEXT_WORD && !it.appendSpace })
+        assertEquals("嗎", engine.predictNext("你好").first().text)
+        assertEquals("快樂", engine.predictNext("祝你生日").first().text)
+        assertEquals("問題", engine.predictNext("冇").first().text)
+    }
+
+    @Test
+    fun simplifiedPredictionAndBoundaries() {
+        assertEquals("好", engine.predictNext("你们", true).first().text)
+        assertEquals("吗", engine.predictNext("你好", true).first().text)
+        assertEquals("快乐", engine.predictNext("生日", true).first().text)
+        for (context in listOf("", "你 ", "你，", "abc")) {
+            assertTrue(engine.predictNext(context).isEmpty())
+        }
+    }
+
+    @Test
+    fun dictionaryCompletionsAreDistinctAndBounded() {
+        val words = engine.predictNext("學").map { it.text }
+        assertTrue("校" in words)
+        assertEquals(words.distinct(), words)
+        assertTrue(words.size <= 6)
+    }
+
+    @Test
     fun cangjie3_exactLookups() {
         assertEquals("倉", engine.query("oiar", InputMode.CANGJIE_3).first().text)
         assertEquals("你", engine.query("onf", InputMode.CANGJIE_3).first().text)
@@ -113,5 +142,17 @@ class ImeEngineTest {
         assertEquals("体", engine.toSimplified("體"))
         assertEquals("键盘", engine.toSimplified("鍵盤"))
         assertEquals("电脑", engine.toSimplified("電腦"))
+    }
+
+    @Test
+    fun reverseLookup_returnsCangjieAndQuickCodes() {
+        val cj = engine.reverseLookupFormatted("倉", useCj5 = false)
+        assertTrue("Expected 人戈日口 in '$cj'", cj.contains("人戈日口"))
+        assertTrue("Expected OIAR in '$cj'", cj.contains("OIAR"))
+        assertTrue("Expected quick code 人口 in '$cj'", cj.contains("人口"))
+
+        val rad = engine.reverseLookupRadicals("你好", useCj5 = false)
+        assertTrue("Expected 人弓火 in '$rad'", rad.contains("人弓火"))
+        assertTrue("Expected 女弓木 in '$rad'", rad.contains("女弓木"))
     }
 }

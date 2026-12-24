@@ -73,6 +73,7 @@ class CandidateAdapter(
                     mainTv.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
                     hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.cand_en_zh_hint))
                 }
+                CandidateType.NEXT_WORD,
                 CandidateType.CANGJIE_EXACT,
                 CandidateType.CANGJIE_PREFIX -> {
                     if (grid) {
@@ -96,7 +97,10 @@ class CandidateAdapter(
                 View.VISIBLE
             }
 
-            itemView.setOnClickListener { onCandidateClick(candidate) }
+            itemView.setOnClickListener {
+                // Ignore taps on recycled cells while a new code or prediction list is binding.
+                if (items.getOrNull(bindingAdapterPosition) === candidate) onCandidateClick(candidate)
+            }
         }
     }
 }

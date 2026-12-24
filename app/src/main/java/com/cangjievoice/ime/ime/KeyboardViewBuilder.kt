@@ -24,6 +24,7 @@ enum class KeyboardPage {
     ALPHA,
     SYMBOLS_1,
     SYMBOLS_2,
+    NUMPAD,
 }
 
 enum class ShiftState {
@@ -148,6 +149,7 @@ class KeyboardViewBuilder(
             )
             KeyboardPage.SYMBOLS_1 -> buildSymbolRows(container, mode, page = 1, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
             KeyboardPage.SYMBOLS_2 -> buildSymbolRows(container, mode, page = 2, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
+            KeyboardPage.NUMPAD -> buildNumpadRows(container, mode, enterLabel, useEnterIcon, rowHeightDp)
         }
     }
 
@@ -327,6 +329,92 @@ class KeyboardViewBuilder(
         r4.addView(createSymbolKey(if (isZh) "。" else ".", 0.95f))
         r4.addView(createEnterKey(enterLabel, useEnterIcon, weight = 1.6f))
         container.addView(r4)
+    }
+
+    private fun buildNumpadRows(
+        container: LinearLayout,
+        mode: InputMode,
+        enterLabel: String,
+        useEnterIcon: Boolean,
+        rowHeightDp: Float,
+    ) {
+        val padHeight = rowHeightDp * 1.12f
+        val backLabel = if (mode.isChinese) "倉頡" else "ABC"
+
+        val r1 = createRow(heightDp = padHeight)
+        r1.addView(createNumpadKey("1", 1.25f, false))
+        r1.addView(createNumpadKey("2", 1.25f, false))
+        r1.addView(createNumpadKey("3", 1.25f, false))
+        r1.addView(createNumpadKey("-", 0.95f, true))
+        r1.addView(createBackspaceKey(weight = 1.15f))
+        container.addView(r1)
+
+        val r2 = createRow(heightDp = padHeight)
+        r2.addView(createNumpadKey("4", 1.25f, false))
+        r2.addView(createNumpadKey("5", 1.25f, false))
+        r2.addView(createNumpadKey("6", 1.25f, false))
+        r2.addView(createNumpadKey("+", 0.95f, true))
+        r2.addView(createActionTextKey("空白", weight = 1.15f) {
+            callbacks.onSpaceTap()
+        })
+        container.addView(r2)
+
+        val r3 = createRow(heightDp = padHeight)
+        r3.addView(createNumpadKey("7", 1.25f, false))
+        r3.addView(createNumpadKey("8", 1.25f, false))
+        r3.addView(createNumpadKey("9", 1.25f, false))
+        r3.addView(createNumpadKey("*", 0.95f, true))
+        r3.addView(createNumpadKey("/", 1.15f, true))
+        container.addView(r3)
+
+        val r4 = createRow(heightDp = padHeight)
+        r4.addView(createActionTextKey(backLabel, weight = 1.25f) {
+            callbacks.onPageChange(KeyboardPage.ALPHA)
+        })
+        r4.addView(createNumpadKey("0", 1.25f, false))
+        r4.addView(createNumpadKey(".", 1.25f, true))
+        r4.addView(createNumpadKey("=", 0.95f, true))
+        r4.addView(createEnterKey(enterLabel, useEnterIcon, weight = 1.15f))
+        container.addView(r4)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createNumpadKey(label: String, weight: Float, isAction: Boolean): View {
+        val tv = TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isAction) 19f else 23f)
+            includeFontPadding = false
+            setBackgroundResource(if (isAction) R.drawable.bg_key_action else R.drawable.bg_key_normal)
+            layoutParams = keyLayoutParams(weight)
+        }
+
+        tv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    callbacks.onKeyPressFeedback()
+                    if (callbacks.isKeyPreviewEnabled()) {
+                        previewPopup.show(v, label)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    callbacks.onSymbolKey(label)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    previewPopup.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
+        return tv
     }
 
     private fun createRow(heightDp: Float = 54f): LinearLayout {

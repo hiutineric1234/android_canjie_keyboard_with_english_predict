@@ -66,6 +66,17 @@
                 android:tint="@color/text_secondary" />
 
             <ImageButton
+                android:id="@+id/btnNumpad"
+                android:layout_width="34dp"
+                android:layout_height="38dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="數字鍵盤"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_numpad"
+                android:tint="@color/text_secondary" />
+
+            <ImageButton
                 android:id="@+id/btnEmoji"
                 android:layout_width="34dp"
                 android:layout_height="38dp"
@@ -273,6 +284,110 @@
         android:orientation="horizontal"
         android:paddingHorizontal="6dp"
         android:visibility="gone" />
+
+    <!-- Inline Numpad Calculator bar -->
+    <LinearLayout
+        android:id="@+id/numpadCalcBar"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="@color/kb_strip_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvCalcPreview"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="start"
+            android:singleLine="true"
+            android:text="計算機：輸入算式（如 12+34*2）"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:id="@+id/calcIdleChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnCalcLParen"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_toolbar_chip"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="("
+                android:textColor="@color/chip_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCalcRParen"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_toolbar_chip"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text=")"
+                android:textColor="@color/chip_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCalcComma"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_toolbar_chip"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text=","
+                android:textColor="@color/chip_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/calcResultChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btnCalcReplace"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_toolbar_chip_active"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:textColor="@color/chip_active_text"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCalcAppend"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_toolbar_chip"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:text="貼 =結果"
+                android:textColor="@color/chip_text"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- Subtle separator -->
     <View
@@ -665,33 +780,60 @@
             android:paddingHorizontal="6dp"
             android:visibility="gone">
 
+            <!-- Interactive 查碼 (Cangjie Reverse-Lookup) Box -->
             <LinearLayout
+                android:id="@+id/lookupBoxContainer"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_clip_card"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/btnHandwritingBack"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="返回鍵盤"
-                    android:padding="5dp"
-                    android:src="@drawable/ic_back"
-                    android:tint="@color/text_primary" />
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
 
                 <TextView
-                    android:id="@+id/tvHandwritingStatus"
+                    android:id="@+id/tvLookupBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_toolbar_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="查碼"
+                    android:textColor="@color/chip_text"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <HorizontalScrollView
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginHorizontal="6dp"
                     android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="手寫輸入（支援中文與英文）"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
+
+                    <TextView
+                        android:id="@+id/tvLookupInput"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:singleLine="true"
+                        android:text="點此查碼，或直接手寫顯示倉頡碼"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12.5sp" />
+                </HorizontalScrollView>
+
+                <ImageButton
+                    android:id="@+id/btnLookupClear"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="清除查碼"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_close"
+                    android:tint="@color/text_secondary"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/btnHandwritingRetry"

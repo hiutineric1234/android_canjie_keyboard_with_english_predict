@@ -24,6 +24,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:id="@+id/tvSubtitle"
             android:text="倉3 · 倉5 · 速成 · 英文預測 · 內嵌語音 · 剪貼簿"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
@@ -153,10 +154,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="試打 oiar、apple、點 🎤 或 📋 測試…">
+                    android:hint="試打 oiar、apple…">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etTestInput"
+                        android:saveEnabled="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minLines="2" />
@@ -269,6 +271,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:id="@+id/tvVoiceLabel"
                     android:text="預設中文語音語言"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
@@ -298,10 +301,16 @@
                     android:text="輸出簡體中文（繁→簡）" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swAutoCap"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="英文首字母自動大寫（句首大寫）" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swClipboard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="啟用剪貼簿歷史（釘選與快速貼上）" />
+                    android:text="儲存剪貼簿歷史（本機未加密，含快速貼上）" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swKeyPreview"
@@ -320,12 +329,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="簡約鍵盤版面（隱藏多餘按鍵與符號提示）" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swAutoCap"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="英文句首自動大寫" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swHaptic"

@@ -20,7 +20,12 @@ data class EnZhRow(
     val score: Double,
 )
 
+internal const val PHRASE_SQL =
+    "SELECT trad FROM en_zh WHERE length(trad) BETWEEN 2 AND 4 " +
+        "GROUP BY trad ORDER BY MAX(score) DESC, trad"
+
 interface DictionaryDataSource {
+    fun loadChinesePhrases(): List<String>
     fun queryCangjieExact(table: String, code: String, limit: Int): List<CangjieRow>
     fun queryCangjiePrefix(table: String, prefix: String, limit: Int): List<CangjieRow>
     fun queryCangjieWildcard(table: String, likePattern: String, limit: Int): List<CangjieRow>
@@ -30,4 +35,5 @@ interface DictionaryDataSource {
     fun queryEnZhExact(term: String, limit: Int): List<EnZhRow>
     fun queryEnZhPrefix(prefix: String, limit: Int): List<EnZhRow>
     fun loadTradToSimpMap(): Map<Char, Char>
+    fun lookupCangjieCode(table: String, ch: String): String?
 }
