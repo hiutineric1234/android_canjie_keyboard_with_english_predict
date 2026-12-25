@@ -2,6 +2,7 @@ package com.cangjievoice.ime.engine
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
@@ -13,35 +14,46 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
     @Synchronized
     fun open() {
         if (db?.isOpen == true) return
-        val dbFile = ensureAssetCopied()
-        val opened = SQLiteDatabase.openDatabase(
-            dbFile.absolutePath,
-            null,
-            SQLiteDatabase.OPEN_READONLY
-        )
-        try {
-            opened.execSQL("PRAGMA cache_size = -4000;")
-            opened.execSQL("PRAGMA temp_store = MEMORY;")
-        } catch (_: Exception) {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        // The .db asset is packaged uncompressed. Its length catches interrupted copies
+        // without reading the whole dictionary on every keyboard start.
+        val expectedBytes = context.assets.openFd(DB_NAME).use { it.length }
+        val cached = if (dbFile.isFile && dbFile.length() == expectedBytes) {
+            try {
+                openValidated(dbFile)
+            } catch (_: SQLiteException) {
+                // This file contains only reproducible bundled data. Retry once from the APK.
+                null
+            }
+        } else null
+        db = cached ?: run {
+            copyAsset(dbFile, expectedBytes)
+            openValidated(dbFile)
         }
-        db = opened
     }
 
-    private fun ensureAssetCopied(): File {
-        val dbFile = context.getDatabasePath(DB_NAME)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val installedVersion = prefs.getInt(KEY_DB_VERSION, -1)
-
-        if (dbFile.exists() && dbFile.length() > 1024L && installedVersion == DB_ASSET_VERSION) {
-            return dbFile
+    private fun openValidated(file: File): SQLiteDatabase {
+        val opened = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            opened.rawQuery(DICTIONARY_VERSION_SQL, null).use { cursor ->
+                if (!cursor.moveToFirst() || cursor.getInt(0) != DB_ASSET_VERSION) {
+                    throw SQLiteException("Stale or incomplete bundled dictionary")
+                }
+            }
+            return opened
+        } catch (error: Exception) {
+            opened.close()
+            throw error
         }
+    }
 
+    private fun copyAsset(dbFile: File, expectedBytes: Long) {
         dbFile.parentFile?.mkdirs()
         val tmpFile = File.createTempFile(DB_NAME, ".tmp", dbFile.parentFile)
         try {
             context.assets.open(DB_NAME).use { input ->
                 FileOutputStream(tmpFile).use { output ->
-                    input.copyTo(output, 16 * 1024)
+                    check(input.copyTo(output, 16 * 1024) == expectedBytes) { "Incomplete dictionary copy" }
                     output.fd.sync()
                 }
             }
@@ -50,9 +62,6 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         } finally {
             tmpFile.delete()
         }
-
-        prefs.edit().putInt(KEY_DB_VERSION, DB_ASSET_VERSION).apply()
-        return dbFile
     }
 
     private fun requireDb(): SQLiteDatabase {
@@ -145,7 +154,12 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
 
     override fun loadEnglishVocabulary(): List<EnglishRow> = buildList {
         requireDb().rawQuery("SELECT key, word, freq FROM english", null).use { c ->
-            while (c.moveToNext()) add(EnglishRow(c.getString(0), c.getString(1), c.getInt(2)))
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val word = c.getString(1)
+                // Preserve contractions and proper names, reuse identical strings.
+                add(EnglishRow(key, if (key == word) key else word, c.getInt(2)))
+            }
         }
     }
 
@@ -223,8 +237,6 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
 
     companion object {
         private const val DB_NAME = "ime_dict.db"
-        private const val PREFS_NAME = "ime_dict_meta"
-        private const val KEY_DB_VERSION = "asset_version"
-        private const val DB_ASSET_VERSION = 5
+        internal const val DB_ASSET_VERSION = 5
     }
 }

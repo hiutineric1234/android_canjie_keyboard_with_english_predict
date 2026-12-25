@@ -30,6 +30,60 @@ class ImeEngineTest {
     }
 
     @Test
+    fun dictionaryAssetIsCompleteAndCurrent() {
+        assertEquals(AndroidSqliteDataSource.DB_ASSET_VERSION, ds.dictionaryVersion())
+        assertTrue(ds.loadEnglishVocabulary().all { row -> row.key.isNotEmpty() && row.key.all { it in 'a'..'z' } })
+    }
+
+    @Test
+    fun spellingIndexPrunesCandidatesWithoutDuplicatesOrReordering() {
+        val words = ds.loadEnglishVocabulary()
+        val index = EnglishVocabulary(words)
+        val keys = listOf("teh", "form", "hellp", "simlar", "recieve", "xeyboard", "tommorow")
+        var scanned = 0
+        var indexed = 0
+        for (key in keys) {
+            val range = if (key.length >= 6) 2 else 1
+            val original = words.filter { kotlin.math.abs(key.length - it.key.length) <= range }
+            val expected = original.sortedBy { it.key.length }.filter {
+                val width = if (it.key.length >= 6) 2 else 1
+                it.key.startsWith(key.take(width)) || it.key.endsWith(key.takeLast(width))
+            }
+            val actual = mutableListOf<EnglishRow>()
+            index.forEachMatch(key, range) { actual.add(it) }
+            assertEquals(key, expected, actual)
+            scanned += original.size
+            indexed += actual.size
+        }
+        assertTrue("Examined $indexed of $scanned rows", indexed * 5 < scanned)
+    }
+
+    @Test
+    fun spellingIndexPreservesEditsOnEitherEdgeAndAcrossTheMiddle() {
+        for (word in listOf("the", "form", "horse", "friend", "keyboard")) {
+            val original = EnglishRow(word, word, 1)
+            val index = EnglishVocabulary(listOf(original))
+            fun verify(key: String) {
+                if (key.length < 3) return
+                val results = mutableListOf<EnglishRow>()
+                index.forEachMatch(key, if (key.length >= 6) 2 else 1) { results.add(it) }
+                assertEquals("$word from $key", listOf(original), results)
+            }
+            for (i in word.indices) {
+                verify(word.removeRange(i, i + 1))
+                verify(word.replaceRange(i, i + 1, "z"))
+                verify(word.replaceRange(i, i, "z"))
+                if (i < word.lastIndex) verify(word.replaceRange(i, i + 2, word.substring(i, i + 2).reversed()))
+            }
+            verify(word + "z")
+            if (word.length >= 6) {
+                verify("zz" + word.drop(2))
+                verify(word.dropLast(2) + "zz")
+            }
+        }
+    }
+
+    @Test
     fun traditionalPredictionsRespectDistinctMeanings() {
         for ((context, word) in mapOf("發" to "現", "髮" to "型", "鍾" to "意", "鐘" to "頭",
             "乾" to "淨", "幹" to "部", "後" to "面", "后" to "冠")) {

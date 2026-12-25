@@ -12,6 +12,15 @@
     android:paddingEnd="4dp"
     android:paddingBottom="4dp">
 
+    <ImageView
+        android:id="@+id/ivClipImage"
+        android:layout_width="match_parent"
+        android:layout_height="68dp"
+        android:layout_marginEnd="6dp"
+        android:contentDescription="@string/clip_image_paste"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvClipPreview"
         android:layout_width="match_parent"
@@ -24,28 +33,40 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="26dp"
+        android:layout_height="36dp"
         android:gravity="end|center_vertical"
         android:orientation="horizontal">
 
         <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/btnClipCopyImage"
+            android:layout_width="36dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/clip_image_copy"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_clipboard"
+            android:visibility="gone"
+            app:tint="@color/text_secondary" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnClipPin"
-            android:layout_width="28dp"
-            android:layout_height="26dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="釘選"
-            android:padding="5dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_pin"
             app:tint="@color/text_secondary" />
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnClipDelete"
-            android:layout_width="28dp"
-            android:layout_height="26dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="刪除"
-            android:padding="5dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_delete"
             app:tint="@color/text_secondary" />

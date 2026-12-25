@@ -60,6 +60,10 @@ class KeyboardPrefs(context: Context) {
             prefs.edit().putString(KEY_DEFAULT_ZH_VOICE, zh.tag).apply()
         }
 
+    var roundedFontEnabled: Boolean
+        get() = prefs.getBoolean("keyboard_font_rounded", true)
+        set(value) = prefs.edit().putBoolean("keyboard_font_rounded", value).apply()
+
     var hapticFeedback: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC, true)
         set(value) = prefs.edit().putBoolean(KEY_HAPTIC, value).apply()
@@ -145,9 +149,17 @@ class KeyboardPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SIMPLIFIED_OUTPUT, false)
         set(value) = prefs.edit().putBoolean(KEY_SIMPLIFIED_OUTPUT, value).apply()
 
-    var clipboardSerialized: String
-        get() = prefs.getString(KEY_CLIPBOARD_DATA, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_CLIPBOARD_DATA, value).apply()
+    internal val legacyClipboard: String?
+        get() = prefs.getString(KEY_CLIPBOARD_DATA, null)
+
+    internal val encryptedClipboard: String?
+        get() = prefs.getString(KEY_CLIPBOARD_ENCRYPTED, null)
+
+    /** Background worker only. Retire the plaintext value in the same disk transaction. */
+    internal fun replaceClipboard(encrypted: String): Boolean = prefs.edit()
+        .putString(KEY_CLIPBOARD_ENCRYPTED, encrypted)
+        .remove(KEY_CLIPBOARD_DATA)
+        .commit()
 
     companion object {
         private const val PREFS_NAME = "cangjie_voice_prefs"
@@ -172,5 +184,6 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_TOOLBAR_FOLDER = "toolbar_folder_tools"
         private const val KEY_SIMPLIFIED_OUTPUT = "simplified_output_enabled"
         private const val KEY_CLIPBOARD_DATA = "clipboard_data"
+        private const val KEY_CLIPBOARD_ENCRYPTED = "clipboard_encrypted_v1"
     }
 }

@@ -5,6 +5,7 @@ enum class CandidateType {
     CANGJIE_PREFIX,
     NEXT_WORD,
     ENGLISH_WORD,
+    PERSONAL,
     EN_TO_ZH,
 }
 

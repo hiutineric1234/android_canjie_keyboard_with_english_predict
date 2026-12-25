@@ -3,6 +3,8 @@ package com.cangjievoice.ime.ui
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import com.cangjievoice.ime.R
 import com.cangjievoice.ime.databinding.ActivityKeyboardModesBinding
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.prefs.KeyboardPrefs
@@ -20,6 +22,7 @@ class KeyboardModesActivity : AppCompatActivity() {
         setContentView(binding.root)
         prefs = KeyboardPrefs(this)
 
+        ViewCompat.setAccessibilityHeading(binding.modesTitle, true)
         binding.btnModesBack.setOnClickListener { finish() }
 
         bindModeSwitch(binding.swModeCj3, InputMode.CANGJIE_3)
@@ -39,7 +42,7 @@ class KeyboardModesActivity : AppCompatActivity() {
                 suppressListener = true
                 sw.isChecked = true
                 suppressListener = false
-                Toast.makeText(this, "最少需要啟用一個鍵盤", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.settings_keep_mode, Toast.LENGTH_SHORT).show()
             }
             updatePreview()
         }
@@ -48,9 +51,9 @@ class KeyboardModesActivity : AppCompatActivity() {
     private fun updatePreview() {
         val enabled = prefs.enabledModes
         binding.tvSwipeOrderPreview.text = if (enabled.size == 1) {
-            "${enabled.first().spaceLabel}（僅啟用單一鍵盤）"
+            getString(R.string.settings_one_mode, enabled.first().spaceLabel)
         } else {
-            enabled.joinToString("  ↔  ") { it.spaceLabel }
+            enabled.joinToString(" ↔ ") { it.spaceLabel }
         }
     }
 }

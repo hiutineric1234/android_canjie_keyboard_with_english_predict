@@ -29,17 +29,16 @@ class ClipboardHistoryStore(
     /**
      * Inserts [rawText] into the history.
      * Deduplicates by exact text, moving the item to the top while preserving pinned state.
-     * Returns the inserted/updated item, or null if blank.
+     * Returns the inserted/updated item, or null for blank or oversized text.
      */
     fun add(rawText: String, nowMs: Long = System.currentTimeMillis()): ClipboardItem? {
-        if (rawText.isBlank()) return null
-        val clipped = if (rawText.length > MAX_ITEM_LENGTH) rawText.substring(0, MAX_ITEM_LENGTH) else rawText
-        val existingIdx = items.indexOfFirst { it.text == clipped }
+        if (rawText.length > MAX_ITEM_LENGTH || rawText.isBlank()) return null
+        val existingIdx = items.indexOfFirst { it.text == rawText }
         val item = if (existingIdx >= 0) {
             val prev = items.removeAt(existingIdx)
             prev.copy(timestamp = nowMs)
         } else {
-            ClipboardItem(id = nextId++, text = clipped, timestamp = nowMs, isPinned = false)
+            ClipboardItem(id = nextId++, text = rawText, timestamp = nowMs, isPinned = false)
         }
         items.add(0, item)
         sortAndTrim()

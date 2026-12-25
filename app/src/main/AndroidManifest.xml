@@ -34,6 +34,11 @@
         </activity>
 
         <activity
+            android:name=".ui.PersonalSuggestionsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.KeyboardModesActivity"
             android:exported="false" />
 
@@ -43,6 +48,12 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:theme="@style/Theme.TranslucentPermission" />
+
+        <provider
+            android:name=".clipboard.ClipboardPictureProvider"
+            android:authorities="${applicationId}.clipboard.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".ime.CangjieImeService"

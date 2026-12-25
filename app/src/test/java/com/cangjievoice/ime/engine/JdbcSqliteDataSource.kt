@@ -14,6 +14,12 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
         conn = DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}")
     }
 
+    fun dictionaryVersion(): Int? = conn.createStatement().use { statement ->
+        statement.executeQuery(DICTIONARY_VERSION_SQL).use { rows ->
+            if (rows.next()) rows.getInt(1) else null
+        }
+    }
+
     override fun queryContinuations(suffixes: Array<String>): List<String> = buildList {
         conn.prepareStatement(PREDICTION_SQL).use { statement ->
             suffixes.forEachIndexed { index, suffix -> statement.setString(index + 1, suffix) }

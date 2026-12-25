@@ -16,11 +16,14 @@ android {
     }
 
     buildTypes {
-        create("offline") {
-            // Locally installable, with debugging disabled. Use a release key for distribution.
-            signingConfig = signingConfigs.getByName("debug")
-            isDebuggable = false
-            matchingFallbacks += "release"
+        // Both local installs use the existing development certificate to preserve app data.
+        // Keep production signing separate from personal, locally installable builds.
+        for (variant in listOf("standard", "offline")) {
+            create(variant) {
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+                matchingFallbacks += "release"
+            }
         }
         release {
             isMinifyEnabled = false

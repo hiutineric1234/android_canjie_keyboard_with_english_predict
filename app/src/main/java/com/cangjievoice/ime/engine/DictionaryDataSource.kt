@@ -20,6 +20,15 @@ data class EnZhRow(
     val score: Double,
 )
 
+// Use the copied database's own version. The read also checks that every lookup
+// table is present and populated without scanning the full asset.
+internal const val DICTIONARY_VERSION_SQL =
+    "SELECT value FROM db_meta WHERE key = 'version' " +
+        "AND EXISTS (SELECT 1 FROM cangjie3) AND EXISTS (SELECT 1 FROM cangjie5) " +
+        "AND EXISTS (SELECT 1 FROM quick) AND EXISTS (SELECT 1 FROM english) " +
+        "AND EXISTS (SELECT 1 FROM en_zh) AND EXISTS (SELECT 1 FROM trad_simp) " +
+        "AND EXISTS (SELECT 1 FROM predictions)"
+
 // One indexed read per prediction. Try longer matches before generic suffixes.
 internal const val PREDICTION_SQL =
     "WITH keys_in_order(priority, exact_key, base_key) AS (VALUES (1,?,?), (2,?,?), (3,?,?), (4,?,?)) " +

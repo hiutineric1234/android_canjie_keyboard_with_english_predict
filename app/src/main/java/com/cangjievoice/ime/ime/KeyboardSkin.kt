@@ -1,6 +1,8 @@
 package com.cangjievoice.ime.ime
 
 import android.content.Context
+import android.graphics.Typeface
+import androidx.core.content.res.ResourcesCompat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
@@ -11,7 +13,11 @@ import com.cangjievoice.ime.R
 import com.cangjievoice.ime.prefs.KeyboardStyle
 
 /** Shared by the keyboard and Settings previews. Insets are visual only. */
-class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
+class KeyboardSkin(context: Context, private val style: KeyboardStyle, roundedFontEnabled: Boolean = true) {
+    val typeface: Typeface = if (roundedFontEnabled) {
+        ResourcesCompat.getFont(context, R.font.huninn) ?: Typeface.DEFAULT
+    } else Typeface.DEFAULT
+
     private val density = context.resources.displayMetrics.density
     private data class Palette(val background: Int, val key: Int, val action: Int, val accent: Int)
 
@@ -27,8 +33,7 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
     val accent = context.getColor(colors.accent)
 
     private val primary = context.getColor(R.color.text_primary)
-    val hint = if (style == KeyboardStyle.CLASSIC) context.getColor(R.color.text_hint)
-        else ColorUtils.blendARGB(normal, primary, 0.72f)
+    val hint = ColorUtils.blendARGB(normal, primary, 0.68f)
     val suggestionText = if (style == KeyboardStyle.CLASSIC) context.getColor(R.color.accent_soft_text)
         else primary
     val onAccent: Int = if (style == KeyboardStyle.CLASSIC) {
@@ -111,6 +116,10 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle) {
     }
 
     fun applyToKeyboard(root: View) {
+        for (id in intArrayOf(R.id.tvComposing, R.id.keyPreviewBubble, R.id.tvLookupBadge,
+                R.id.tvVoiceStatus, R.id.tvLookupInput, R.id.btnHwSpace, R.id.tvCalcPreview)) {
+            root.findViewById<android.widget.TextView>(id)?.typeface = typeface
+        }
         if (style == KeyboardStyle.CLASSIC) return
         root.setBackgroundColor(background)
         root.findViewById<android.widget.TextView>(R.id.tvComposing).let {

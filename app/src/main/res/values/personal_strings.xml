@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="personal_title">個人建議</string>
+    <string name="personal_link_note">設定電郵地址和常用文字捷徑</string>
+    <string name="personal_how_to">輸入電郵地址或捷徑的前兩個字元，再點選建議。繼續輸入可縮小範圍。</string>
+    <string name="personal_new">新增建議</string>
+    <string name="personal_edit">編輯建議</string>
+    <string name="personal_value">電郵地址或常用文字</string>
+    <string name="personal_example">name@example.com</string>
+    <string name="personal_shortcut">捷徑（選填）</string>
+    <string name="personal_shortcut_example">例如 home</string>
+    <string name="personal_shortcut_tip">儲存電郵地址時，捷徑可以留空。</string>
+    <string name="personal_privacy">請勿儲存密碼、驗證碼等敏感資料。</string>
+    <string name="personal_save">儲存</string>
+    <string name="personal_cancel">取消</string>
+    <string name="personal_delete">刪除</string>
+    <string name="personal_confirm_delete">刪除這項建議？</string>
+    <string name="personal_discard">捨棄變更</string>
+    <string name="personal_confirm_discard">捨棄未儲存的變更？</string>
+    <string name="personal_saved">已儲存建議</string>
+    <string name="personal_deleted">已刪除建議</string>
+    <string name="personal_list_title">已儲存　%1$d / %2$d</string>
+    <string name="personal_empty">還沒有個人建議</string>
+    <string name="personal_manage">點選項目即可編輯或刪除</string>
+    <string name="personal_email_label">電郵地址</string>
+    <string name="personal_shortcut_label">捷徑　%1$s</string>
+    <string name="personal_blank">請輸入電郵地址或常用文字。</string>
+    <string name="personal_invalid_email">請輸入完整的電郵地址，或在下方為這段文字設定捷徑。</string>
+    <string name="personal_invalid_text">請輸入不超過 254 個字元的單行文字。</string>
+    <string name="personal_invalid_shortcut">請輸入 2 至 32 個字元，只可使用英文字母、數字或 . _ + -</string>
+    <string name="personal_duplicate">你已儲存這項建議。</string>
+    <string name="personal_full">已達儲存上限。請先刪除一項建議。</string>
+    <string name="personal_loading">正在讀取建議…</string>
+    <string name="personal_load_failed">暫時無法讀取個人建議，請稍後再試。</string>
+    <string name="personal_save_failed">未能儲存變更，請再試一次。</string>
+    <string name="personal_retry">重試</string>
+</resources>

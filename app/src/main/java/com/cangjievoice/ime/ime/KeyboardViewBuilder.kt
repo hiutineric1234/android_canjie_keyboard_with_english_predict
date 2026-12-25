@@ -134,6 +134,7 @@ class KeyboardViewBuilder(
         rowHeightDp: Float = 54f,
         numberRowHeightDp: Float = 41f,
         simpleLayout: Boolean = false,
+        emailField: Boolean = false,
     ) {
         handler.removeCallbacksAndMessages(null)
         previewPopup.dismiss()
@@ -148,7 +149,7 @@ class KeyboardViewBuilder(
         when (page) {
             KeyboardPage.ALPHA -> buildAlphaRows(
                 container, mode, shiftState, enterLabel, useEnterIcon,
-                showSwipeArrows, showNumberRow, spaceLabel, rowHeightDp, numberRowHeightDp, simpleLayout,
+                showSwipeArrows, showNumberRow, spaceLabel, rowHeightDp, numberRowHeightDp, simpleLayout, emailField,
             )
             KeyboardPage.SYMBOLS_1 -> buildSymbolRows(container, mode, page = 1, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
             KeyboardPage.SYMBOLS_2 -> buildSymbolRows(container, mode, page = 2, enterLabel, useEnterIcon, showSwipeArrows, spaceLabel, rowHeightDp)
@@ -168,6 +169,7 @@ class KeyboardViewBuilder(
         rowHeightDp: Float,
         numberRowHeightDp: Float,
         simpleLayout: Boolean,
+        emailField: Boolean,
     ) {
         val showRadicals = mode.isChinese
         val topRow = "qwertyuiop"
@@ -256,9 +258,16 @@ class KeyboardViewBuilder(
         r4.addView(createActionTextKey("?123", weight = 1.4f) {
             callbacks.onPageChange(KeyboardPage.SYMBOLS_1)
         })
-        val commaText = if (showRadicals) "，" else ","
-        r4.addView(createPunctuationKey(commaText, weight = 0.95f) {
-            callbacks.onShowQuickPunctuation(listOf("，", "、", "；", "：", "（", "）", "「", "」"))
+        val punctuation = when {
+            showRadicals -> "，"
+            emailField -> "@"
+            else -> ","
+        }
+        r4.addView(createPunctuationKey(punctuation, weight = 0.95f) {
+            callbacks.onShowQuickPunctuation(
+                if (punctuation == "@") listOf(",", "_", "-", "+", "@")
+                else listOf("，", "、", "；", "：", "（", "）", "「", "」")
+            )
         })
         r4.addView(createSpacebar(spaceLabel, showSwipeArrows, weight = 4.6f))
         val periodText = if (showRadicals) "。" else "."
@@ -384,6 +393,7 @@ class KeyboardViewBuilder(
     @SuppressLint("ClickableViewAccessibility")
     private fun createNumpadKey(label: String, weight: Float, isAction: Boolean): View {
         val tv = TextView(context).apply {
+            typeface = skin.typeface
             text = label
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -393,6 +403,8 @@ class KeyboardViewBuilder(
             layoutParams = keyLayoutParams(weight)
         }
 
+        tv.setOnClickListener { callbacks.onSymbolKey(label) }
+        tv.isSoundEffectsEnabled = false
         tv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -406,7 +418,7 @@ class KeyboardViewBuilder(
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
                     previewPopup.dismiss()
-                    callbacks.onSymbolKey(label)
+                    v.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -435,6 +447,7 @@ class KeyboardViewBuilder(
     @SuppressLint("ClickableViewAccessibility")
     private fun createNumberKey(digit: String, weight: Float): View {
         val tv = TextView(context).apply {
+            typeface = skin.typeface
             text = digit
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -444,6 +457,8 @@ class KeyboardViewBuilder(
             layoutParams = keyLayoutParams(weight)
         }
 
+        tv.setOnClickListener { callbacks.onSymbolKey(digit) }
+        tv.isSoundEffectsEnabled = false
         tv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -457,7 +472,7 @@ class KeyboardViewBuilder(
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
                     previewPopup.dismiss()
-                    callbacks.onSymbolKey(digit)
+                    v.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -517,17 +532,17 @@ class KeyboardViewBuilder(
         }
 
         val mainTv = TextView(context).apply {
+            typeface = skin.typeface
             text = displayMain
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (showRadicals) 21f else 23f)
-            typeface = Typeface.DEFAULT
             includeFontPadding = false
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ).apply {
-                if (showRadicals) bottomMargin = dp(9f)
+                if (showRadicals) bottomMargin = dp(10f)
             }
         }
         visualKey.addView(mainTv)
@@ -537,9 +552,10 @@ class KeyboardViewBuilder(
 
         if (showRadicals) {
             val subLetter = TextView(context).apply {
+                typeface = skin.typeface
                 text = letter.uppercaseChar().toString()
                 setTextColor(skin.hint)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 includeFontPadding = false
                 gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
                 layoutParams = FrameLayout.LayoutParams(
@@ -554,6 +570,7 @@ class KeyboardViewBuilder(
 
         if (!topHint.isNullOrEmpty()) {
             val hintTv = TextView(context).apply {
+                typeface = skin.typeface
                 text = topHint
                 setTextColor(skin.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
@@ -563,8 +580,8 @@ class KeyboardViewBuilder(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 ).apply {
-                    topMargin = dp(4f)
-                    marginEnd = dp(5f)
+                    topMargin = dp(3f)
+                    marginEnd = dp(4f)
                 }
             }
             visualKey.addView(hintTv)
@@ -582,6 +599,9 @@ class KeyboardViewBuilder(
             }
         }
 
+        touchContainer.setOnClickListener { callbacks.onLetterKey(letter) }
+        if (showRadicals) touchContainer.contentDescription = displayMain + " " + letter.uppercaseChar()
+        touchContainer.isSoundEffectsEnabled = false
         touchContainer.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -601,7 +621,7 @@ class KeyboardViewBuilder(
                     v.isPressed = false
                     previewPopup.dismiss()
                     if (!longPressTriggered) {
-                        callbacks.onLetterKey(letter)
+                        v.performClick()
                     }
                     true
                 }
@@ -621,6 +641,7 @@ class KeyboardViewBuilder(
     @SuppressLint("ClickableViewAccessibility")
     private fun createSymbolKey(symbol: String, weight: Float): View {
         val tv = TextView(context).apply {
+            typeface = skin.typeface
             text = symbol
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -630,6 +651,8 @@ class KeyboardViewBuilder(
             layoutParams = keyLayoutParams(weight)
         }
 
+        tv.setOnClickListener { callbacks.onSymbolKey(symbol) }
+        tv.isSoundEffectsEnabled = false
         tv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -643,7 +666,7 @@ class KeyboardViewBuilder(
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
                     previewPopup.dismiss()
-                    callbacks.onSymbolKey(symbol)
+                    v.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -664,6 +687,7 @@ class KeyboardViewBuilder(
         onLongPress: () -> Unit,
     ): View {
         val tv = TextView(context).apply {
+            typeface = skin.typeface
             text = symbol
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -681,6 +705,8 @@ class KeyboardViewBuilder(
             onLongPress()
         }
 
+        tv.setOnClickListener { callbacks.onSymbolKey(symbol) }
+        tv.isSoundEffectsEnabled = false
         tv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -694,7 +720,7 @@ class KeyboardViewBuilder(
                     handler.removeCallbacks(runnable)
                     v.isPressed = false
                     if (!longPressed) {
-                        callbacks.onSymbolKey(symbol)
+                        v.performClick()
                     }
                     true
                 }
@@ -730,11 +756,12 @@ class KeyboardViewBuilder(
 
         if (showRadicals) {
             val tv = TextView(context).apply {
+                typeface = skin.typeface
                 text = "中/英"
                 gravity = Gravity.CENTER
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
+                setTypeface(skin.typeface, Typeface.BOLD)
             }
             frame.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             frame.setOnClickListener {
@@ -780,13 +807,17 @@ class KeyboardViewBuilder(
         val iv = ImageView(context).apply {
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(ContextCompat.getColor(context, R.color.text_primary))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(13f), dp(12f), dp(13f), dp(12f))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
             skin.applyKey(this, R.drawable.bg_key_action)
             layoutParams = keyLayoutParams(weight)
             contentDescription = "刪除"
         }
 
+        iv.setOnClickListener {
+            callbacks.onBackspace()
+            callbacks.onBackspaceReleased()
+        }
         iv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -811,6 +842,7 @@ class KeyboardViewBuilder(
     @SuppressLint("ClickableViewAccessibility")
     private fun createSpacebar(label: String, showSwipeArrows: Boolean, weight: Float): View {
         val tv = TextView(context).apply {
+            typeface = skin.typeface
             text = if (showSwipeArrows) "‹ $label ›" else label
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
@@ -834,6 +866,8 @@ class KeyboardViewBuilder(
             }
         }
 
+        tv.setOnClickListener { callbacks.onSpaceTap() }
+        tv.isSoundEffectsEnabled = false
         tv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -861,7 +895,7 @@ class KeyboardViewBuilder(
                     handler.removeCallbacks(longPressRunnable)
                     v.isPressed = false
                     if (!swiped && !longPressed) {
-                        callbacks.onSpaceTap()
+                        v.performClick()
                     }
                     true
                 }
@@ -878,11 +912,12 @@ class KeyboardViewBuilder(
 
     private fun createActionTextKey(label: String, weight: Float, onClick: () -> Unit): View {
         return TextView(context).apply {
+            typeface = skin.typeface
             text = label
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
+            setTypeface(skin.typeface, Typeface.BOLD)
             skin.applyKey(this, R.drawable.bg_key_action)
             layoutParams = keyLayoutParams(weight)
             setOnClickListener {
@@ -910,11 +945,12 @@ class KeyboardViewBuilder(
             frame.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         } else {
             val tv = TextView(context).apply {
+                typeface = skin.typeface
                 text = label
                 gravity = Gravity.CENTER
                 setTextColor(ContextCompat.getColor(context, R.color.accent_blue_text))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = Typeface.DEFAULT_BOLD
+                setTypeface(skin.typeface, Typeface.BOLD)
             }
             frame.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }

@@ -1,33 +1,50 @@
 # Android Cangjie Voice Keyboard
 
-A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie 3 / Cangjie 5 / Quick (速成)**, **inline English prediction + `英→中` Cangjie hints**, **Traditional ↔ Simplified Chinese**, **inline voice typing**, **Google ML Kit handwriting**, **clipboard history**, and **Bitwarden / inline autofill support**.
+A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie 3 / Cangjie 5 / Quick (速成)**, **inline English prediction + `英→中` Cangjie hints**, **Traditional ↔ Simplified Chinese** and **Bitwarden / inline autofill support**. The standard build also includes **inline voice typing**, **Google ML Kit handwriting** and **encrypted text and picture clipboard history**.
+
+Open **開始使用** to enable and select the keyboard. In **試打區**, try `onf` in Cangjie or `of` in Quick, select `你` and tap `好`.
 
 ## Privacy and Bitwarden
 
-- Run `gradlew.bat assembleOffline` for a local, non-debuggable APK signed with the development key. The offline build removes internet, network-state and microphone permissions. It disables voice, handwriting, clipboard history and emoji history updates, while retaining dictionary predictions and Android inline Autofill. It shares the standard app ID. Use a private release signing key before distributing.
-- In Android password and PIN fields, keys commit directly. The keyboard skips predictions, key previews, voice, handwriting and cursor reads. It requests secure display for its own window in password fields and throughout the offline build. The receiving app controls its own screen and field classification.
+- Run `gradlew.bat assembleStandard` for all features or `gradlew.bat assembleOffline` for the offline option. Both have debugging disabled and use the development signing key for local updates. The offline build removes internet, network-state and microphone permissions. It disables voice, handwriting, clipboard history and emoji history updates, while retaining dictionary predictions and Android inline Autofill. It shares the standard app ID. Use a private release signing key before distributing.
+- In Android password and PIN fields, keys commit directly. The keyboard skips predictions, key previews, voice, handwriting and cursor reads. It requests secure display for its own window in password and private fields and throughout the offline build. Private fields also skip voice, handwriting, English correction and surrounding text prediction. Local Cangjie conversion remains available in non-password fields. The receiving app controls its own screen and field classification.
 - Android 11+ can display [Bitwarden Autofill](https://bitwarden.com/help/auto-fill-android/) in both builds. Prefer Autofill. The paste shortcut in password fields asks the destination editor to paste and depends on that editor supporting Paste.
-- Clipboard history is on by default in the standard build. You can turn it off in Settings. Sensitive clips, standalone 4–8 digit codes, common verification messages and oversized clips use a masked system paste action and skip history. Ordinary clips are saved locally without encryption while history is enabled and the keyboard is active in ordinary fields. Disabling history does not erase previous entries. Apps may omit sensitive flags. System voice recognition may use a network service.
+- Standard voice typing uses Android’s speech provider, which may process audio over the network.
+
+### Personal suggestions (個人建議)
+
+In either build, open **個人建議** below the typing test. Enter an email address and tap **儲存**. Type two or more starting characters (for example **al** for **alex@example.com**) and tap the full address to replace just the typed prefix, with no added space. Matching ignores case. In Cangjie and Quick, the first Chinese candidate keeps its position and Space retains its usual behavior. English email fields have a dedicated **@** key.
+
+To save a phrase, add an English shortcut such as **omw** for **On my way**. Shortcuts can also point to email addresses. The keyboard offers up to five matching entries. Dedicated email fields only show addresses. Tap an entry in settings to edit or delete it. The limit is 100 entries.
+
+Only entries that you explicitly save are used. They are encrypted locally using a separate Android Keystore key. The app does not import contacts or save typed addresses automatically. Personal suggestions stay off in password, private, URL, numeric and no-suggestion fields. Suggestions can be visible to others looking at the screen in ordinary fields, so keep passwords and verification codes in your password manager.
+
+### Clipboard history (standard build)
+
+**語音與剪貼簿 → 剪貼簿記錄與快速貼上** is on by default. While the keyboard is active in an ordinary field, it can save the current clipboard item even if the panel is closed. Turning the setting off stops new captures and keeps existing entries. History and quick previews stay hidden in password fields, fields with no input type and fields that request no personalized learning.
+
+- **Local storage**. Text, pictures and thumbnails are encrypted on the device with AES-GCM and Android Keystore keys. On upgrade, the first successful history load verifies the encrypted copy of older plaintext entries before removing the old preference. Migration waits while history is disabled. Encryption covers the keyboard’s stored history. Android’s clipboard and copies in receiving apps are separate.
+- **Masked paste**. Clips marked sensitive, standalone 4–8 digit codes, recognized verification messages and text over 2,000 UTF-16 code units skip history. The keyboard shows `**********` and asks the destination app to paste. The quick shortcut lasts up to 60 seconds. The masked panel entry remains available while the same clip is on Android’s clipboard. Apps can omit sensitive flags, so an unmarked password may be saved.
+- **Manage history**. Pin, unpin or delete individual items in the two-column panel. Tap **清除未釘選** to remove all unpinned text and pictures. History keeps up to 20 unpinned text clips, six unpinned pictures and six pinned pictures.
+- **Paste a picture**. Copy one readable PNG, JPEG, WebP or GIF at a time (up to 8 MiB, 24 megapixels and 12,000 pixels per side). On recent Android versions, the picture shortcut opens **剪貼簿** without showing a preview on the typing bar. You can also open it from the tools menu. Tap the thumbnail to insert it into a compatible editor on Android 7.1+. If direct insertion is unsupported, tap the clipboard icon below the picture to copy it back to Android’s clipboard and try the app’s Paste command.
 
 ## Features
-- **Keyboard appearance**. In 鍵盤設定 → 鍵盤外觀, choose 跟隨系統 (default), 淺色 or 深色. Under 按鍵風格, preview and choose Classic (經典), Jade (翡翠圓角), Sakura (櫻花描邊) or Amber (琥珀極簡). Both choices apply the next time the keyboard opens. The settings screen continues to use the system theme.
+- **Keyboard appearance**. Under **鍵盤外觀**, choose 跟隨系統 (default), 淺色 or 深色. Under **按鍵風格**, preview Classic (經典), Jade (翡翠圓角), Sakura (櫻花描邊) or Amber (琥珀極簡). The settings screen follows the system theme.
+  - **鍵盤字體** defaults to [Huninn (粉圓)](app/src/main/res/font/huninn.ttf). Select 系統字體 to use the system font. The sample text and key previews update immediately. Both builds include Huninn and its [SIL Open Font License 1.1](app/src/main/assets/huninn_ofl.txt).
 - **Input Modes**: Cangjie 3 (`倉頡三代`), Cangjie 5 (`倉頡五代`), Quick (`速成`), and dedicated English (`EN`).
-  - Manage which modes are enabled in **Settings → 使用中的鍵盤** (`KeyboardModesActivity`).
-  - **Spacebar gestures**: swipe left/right to cycle enabled modes; long-press to open Android's keyboard picker.
+  - Choose modes and see their switching order in **語言與輸入 → 使用中的鍵盤**.
+  - **Spacebar gestures**. Swipe left/right to cycle enabled modes. Long-press to open Android's keyboard picker.
 - **Offline Chinese next-word suggestions (聯想)**. In Cangjie 3, Cangjie 5 or Quick, select `你` and tap `好`, then `嗎`. Tap × to dismiss, keep typing a new code, or press space to insert a space. The strip looks at up to four preceding characters. Swipe horizontally for up to 12 choices. It prefers longer matches and combines conversational phrases, spoken Cantonese transitions and dictionary completions. It respects Simplified output and skips passwords and fields that disable suggestions. No typing history is saved by the predictor.
 - **English spelling and next words**. In English mode, tap a ✓ suggestion to replace a typo such as `simlar` with `similar`. Space preserves the spelling you typed. After a space or word selection, tap a follow-up word such as `good → morning`. Up to three preceding words within 48 characters inform ranking. Context is temporary and never added to the dictionary. Follow-up predictions skip private, no-suggestions, email and URL fields.
 - **Inline English Prediction & `英→中` Hints**: Type English words right inside Cangjie/Quick mode with frequency-ranked suggestions and Traditional/Simplified Chinese equivalents showing Cangjie radical hints.
 - **Traditional ↔ Simplified (`繁 / 簡`)**: 1-tap top-bar toggle backed by an offline CC-CEDICT `trad_simp` table (`3,496` mappings).
 - **Inline Voice Typing**: Direct live dictation into the active text field (Cantonese `yue-Hant-HK`, Traditional Chinese `zh-TW`, English `en-US`) with a simple pulsing mic indicator — no popups, no overlay, no IME switching.
-- **Google ML Kit Handwriting (`✎`)**: On the top bar by default, supporting offline Traditional/Simplified Chinese & English handwriting (downloads the ~20 MB model once on first use, zero API key required).
+- **Google ML Kit Handwriting (`✎`)**: Available from the tools menu and pinnable on the top bar, supporting offline Traditional/Simplified Chinese & English handwriting (downloads the ~20 MB model once on first use, zero API key required).
 - **Emoji Keyboard (`😊`)**: Built-in categorized emoji picker (`🕒` Recent, `😀` Smileys, `👍` Gestures, `🍜` Food, `✈️` Travel, `✨` Symbols) right on the top bar with a fast backspace key.
-- **Clipboard History & Inline Autofill**:
-  - 2-column clipboard panel with pin/unpin, delete, and clear unpinned.
-  - Android 11+ Inline Autofill chips (`Bitwarden`, Google Password Manager, OTP) directly in the top bar.
-  - With history enabled, marked passwords and recognized codes appear as ten asterisks. The quick shortcut lasts up to 60 seconds. You can paste again from the clipboard panel while the same clip remains on Android’s clipboard. Replacing or clearing it removes the masked entry. The keyboard keeps only temporary metadata and asks the destination app to paste.
+- **Inline Autofill**. Android 11+ can show Autofill chips (`Bitwarden`, Google Password Manager, OTP) directly in the top bar.
 - **Gboard-Style UX & Speed**:
   - Material You Light/Dark themes, edge-to-edge zero-dead-zone `<inset>` hitboxes, Row 2 `A`/`L` stagger hit absorption, configurable **鍵盤高度** (`緊湊` / `標準` / `較高` / `超高`).
-  - Dedicated `1–0` top number row, long-press symbols on all `A–Z` keys (`Z` keeps `*` wildcard), and optional **簡約鍵盤版面** mode.
+  - Optional `1–0` top number row, long-press symbols on all `A–Z` keys (`Z` keeps `*` wildcard), and optional **簡約版面** mode.
   - Zero-IPC in-layout key preview bubble, in-place Shift/Caps Lock updates, 4 MB SQLite RAM cache.
 
 ## Pluggable Recommendation Algorithm
@@ -57,6 +74,6 @@ Generates `app/src/main/assets/ime_dict.db` (`cangjie3`, `cangjie5`, `quick`, `e
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "C:\Users\hiuti\AppData\Local\Android\Sdk"
-.\gradlew.bat testDebugUnitTest assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat testDebugUnitTest testStandardUnitTest testOfflineUnitTest assembleStandard assembleOffline
+adb install -r app\build\outputs\apk\standard\app-standard.apk
 ```

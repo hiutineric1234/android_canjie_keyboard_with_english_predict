@@ -13,8 +13,7 @@ internal fun englishCase(word: String): String = when (word) {
 }
 
 internal class EnglishPredictor(private val source: DictionaryDataSource) {
-    // Cache only bundled words. Grouping by length bounds work even with a wrong first letter.
-    private val vocabulary by lazy { source.loadEnglishVocabulary().groupBy { it.key.length } }
+    private val vocabulary by lazy { EnglishVocabulary(source.loadEnglishVocabulary()) }
 
     fun next(context: String): List<String> {
         if (!context.endsWith(' ')) return emptyList()
@@ -43,8 +42,11 @@ internal class EnglishPredictor(private val source: DictionaryDataSource) {
             letters[i - 1] = key[i - 1]
             letters[i] = key[i]
         }
-        return vocabulary[key.length].orEmpty().filter { it.freq >= 5000 && it.key in alternatives }
-            .sortedByDescending { it.freq }
+        val matches = mutableListOf<EnglishRow>()
+        vocabulary.forEachMatch(key, 0) { row ->
+            if (row.freq >= 5000 && row.key in alternatives) matches.add(row)
+        }
+        return matches.sortedByDescending { it.freq }
     }
 
     fun corrections(key: String, contextual: List<String>): List<EnglishRow> {
@@ -52,32 +54,30 @@ internal class EnglishPredictor(private val source: DictionaryDataSource) {
         val found = mutableListOf<Pair<EnglishRow, Double>>()
         val range = if (key.length >= 6) 2 else 1
         val scratch = Array(3) { IntArray(key.length + 3) }
-        for (length in key.length - range..key.length + range) {
-            for (row in vocabulary[length].orEmpty()) {
-                val word = row.key
-                if (word.startsWith(key)) continue
-                val single = damerauLevenshteinAtMost1(key, word) == 1
-                if (!single && (range < 2 ||
-                        !(key.regionMatches(0, word, 0, 2) ||
-                            key.regionMatches(key.length - 2, word, word.length - 2, 2)) ||
-                        !withinTwo(key, word, scratch))) continue
-                var score = kotlin.math.ln(1.0 + row.freq)
-                if (!single) score -= 7.0
-                if (row.word in contextual) score += 4.0
-                if (key.first() == word.first()) score += 0.7
-                if (key.last() == word.last()) score += 0.4
-                // Dropping a repeated letter is common on touch keyboards (helo → hello).
-                if (single && length == key.length + 1) {
-                    val index = key.indices.firstOrNull { key[it] != word[it] }
-                    if (index != null && index > 0 && word[index] == word[index - 1]) score += 2.2
-                }
-                if (length == key.length) {
-                    val i = key.indices.first { key[it] != word[it] }
-                    if (i + 1 < length && key[i] == word[i + 1] && key[i + 1] == word[i]) score += 3.0
-                    else if (neighbors(key[i], word[i])) score += 1.6
-                }
-                found.add(row to score)
+        vocabulary.forEachMatch(key, range) { row ->
+            val word = row.key
+            if (word.startsWith(key)) return@forEachMatch
+            val single = damerauLevenshteinAtMost1(key, word) == 1
+            if (!single && (range < 2 ||
+                    !(key.regionMatches(0, word, 0, 2) ||
+                        key.regionMatches(key.length - 2, word, word.length - 2, 2)) ||
+                    !withinTwo(key, word, scratch))) return@forEachMatch
+            var score = kotlin.math.ln(1.0 + row.freq)
+            if (!single) score -= 7.0
+            if (row.word in contextual) score += 4.0
+            if (key.first() == word.first()) score += 0.7
+            if (key.last() == word.last()) score += 0.4
+            // Dropping a repeated letter is common on touch keyboards (helo → hello).
+            if (single && word.length == key.length + 1) {
+                val index = key.indices.firstOrNull { key[it] != word[it] }
+                if (index != null && index > 0 && word[index] == word[index - 1]) score += 2.2
             }
+            if (word.length == key.length) {
+                val i = key.indices.first { key[it] != word[it] }
+                if (i + 1 < word.length && key[i] == word[i + 1] && key[i + 1] == word[i]) score += 3.0
+                else if (neighbors(key[i], word[i])) score += 1.6
+            }
+            found.add(row to score)
         }
         return found.sortedByDescending { it.second }.take(5).map { it.first }
     }

@@ -3,38 +3,35 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/app_bg"
     android:orientation="vertical">
 
-    <!-- Top App Bar -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
+        style="@style/settings_row"
+        android:minHeight="64dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="16dp">
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/btnModesBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="返回"
-            android:padding="8dp"
+            android:contentDescription="@string/settings_back"
+            android:padding="12dp"
             android:src="@drawable/ic_back"
             app:tint="@color/text_primary" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="使用中的鍵盤"
-            android:textColor="@color/text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/modesTitle"
+            style="@style/settings_text"
+            android:layout_marginStart="6dp"
+            android:text="@string/settings_modes"
+            android:textSize="23sp"
+            app:fontFamily="@font/huninn" />
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/modesScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -43,152 +40,78 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="24dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="28dp">
 
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="選擇你要使用的鍵盤，空白鍵左右滑動只會切換已啟用的鍵盤。"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                style="@style/settings_note"
+                android:text="@string/settings_mode_tip" />
 
-            <!-- Mode Switches Card -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:cardBackgroundColor="@color/card_bg"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
+            <com.google.android.material.card.MaterialCardView style="@style/settings_card">
+                <LinearLayout style="@style/settings_card_body">
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swModeCj3"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="倉頡三代"
-                        android:textSize="15sp"
+                        style="@style/settings_switch"
+                        android:text="@string/settings_mode_cj3"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:text="傳統倉頡 3 代編碼，支援內嵌英文及英中提示"
-                        android:textColor="@color/text_hint"
-                        android:textSize="12sp" />
+                        style="@style/settings_note"
+                        android:text="@string/settings_mode_cj3_note" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="0.6dp"
-                        android:background="@color/divider_subtle" />
+                    <View style="@style/settings_divider" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swModeCj5"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="倉頡五代"
-                        android:textSize="15sp"
+                        style="@style/settings_switch"
+                        android:text="@string/settings_mode_cj5"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:text="收字更全的倉頡 5 代編碼，支援內嵌英文及英中提示"
-                        android:textColor="@color/text_hint"
-                        android:textSize="12sp" />
+                        style="@style/settings_note"
+                        android:text="@string/settings_mode_cj5_note" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="0.6dp"
-                        android:background="@color/divider_subtle" />
+                    <View style="@style/settings_divider" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swModeQuick"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="速成（簡易）"
-                        android:textSize="15sp"
+                        style="@style/settings_switch"
+                        android:text="@string/settings_mode_quick"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:text="只需取頭尾兩碼，支援展開全部候選字"
-                        android:textColor="@color/text_hint"
-                        android:textSize="12sp" />
+                        style="@style/settings_note"
+                        android:text="@string/settings_mode_quick_note" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="0.6dp"
-                        android:background="@color/divider_subtle" />
+                    <View style="@style/settings_divider" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swModeEn"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="English"
-                        android:textSize="15sp"
+                        style="@style/settings_switch"
+                        android:text="@string/settings_mode_english"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="專用英文 QWERTY 鍵盤，支援字詞預測與拼寫修正"
-                        android:textColor="@color/text_hint"
-                        android:textSize="12sp" />
-
+                        style="@style/settings_note"
+                        android:text="@string/settings_mode_english_note" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Live Swipe Order Preview Card -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardBackgroundColor="@color/card_bg"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
+            <com.google.android.material.card.MaterialCardView style="@style/settings_card">
+                <LinearLayout style="@style/settings_card_body">
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="空白鍵左右滑動順序"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        style="@style/settings_note"
+                        android:text="@string/settings_mode_order" />
 
                     <TextView
                         android:id="@+id/tvSwipeOrderPreview"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="倉頡三代  ↔  倉頡五代  ↔  速成  ↔  English"
-                        android:textColor="@color/accent_blue"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        style="@style/settings_text"
+                        android:layout_marginTop="8dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:textColor="@color/accent_soft_text" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-
         </LinearLayout>
     </ScrollView>
-
 </LinearLayout>

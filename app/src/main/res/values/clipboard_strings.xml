@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_empty">剪貼簿是空的\n複製文字或圖片後，就會顯示在這裡</string>
+    <string name="clip_image_open">已複製圖片 · 開啟剪貼簿</string>
+    <string name="clip_image_paste">貼上圖片</string>
+    <string name="clip_image_copy">複製圖片到系統剪貼簿</string>
+    <string name="clip_image_copied">已複製圖片</string>
+    <string name="clip_image_unsupported">無法直接貼上的圖片，可點下方的剪貼簿圖示複製。</string>
+    <string name="clip_image_failed">無法讀取或儲存這張圖片</string>
+    <string name="clip_image_update_failed">無法更新圖片，請稍後再試</string>
+    <string name="clip_pin">釘選</string>
+    <string name="clip_unpin">取消釘選</string>
+</resources>

@@ -31,6 +31,10 @@ class CandidateAdapter(
         return VH(view, isGridMode)
     }
 
+    override fun onViewRecycled(holder: VH) {
+        holder.clear()
+    }
+
     override fun getItemCount(): Int = items.size
 
     override fun onBindViewHolder(holder: VH, position: Int) {
@@ -51,10 +55,23 @@ class CandidateAdapter(
         )
         private val divider: View? = if (grid) null else itemView.findViewById(R.id.candidateDivider)
 
+        init {
+            hintTv.typeface = skin.typeface
+        }
+
+        fun clear() {
+            mainTv.text = ""
+            hintTv.text = ""
+            itemView.setOnClickListener(null)
+        }
+
         fun bind(candidate: Candidate, isFirst: Boolean, isLast: Boolean) {
             val ctx = itemView.context
+            val personal = candidate.type == CandidateType.PERSONAL
+            mainTv.maxWidth = if (personal) (ctx.resources.displayMetrics.widthPixels * 0.64f).toInt() else Int.MAX_VALUE
+            mainTv.ellipsize = if (personal) android.text.TextUtils.TruncateAt.MIDDLE else null
             mainTv.text = candidate.text
-            mainTv.setTypeface(null, if (isFirst && !grid) Typeface.BOLD else Typeface.NORMAL)
+            mainTv.setTypeface(skin.typeface, if (isFirst && !grid) Typeface.BOLD else Typeface.NORMAL)
 
             if (candidate.hint.isNotEmpty()) {
                 hintTv.text = candidate.hint
@@ -64,6 +81,7 @@ class CandidateAdapter(
             }
 
             when (candidate.type) {
+                CandidateType.PERSONAL,
                 CandidateType.ENGLISH_WORD -> {
                     bubble?.let(skin::applySuggestion)
                     mainTv.setTextColor(skin.suggestionText)
@@ -89,7 +107,8 @@ class CandidateAdapter(
                 }
             }
 
-            divider?.visibility = if (isLast || candidate.type == CandidateType.ENGLISH_WORD || candidate.type == CandidateType.EN_TO_ZH) {
+            divider?.visibility = if (isLast || candidate.type == CandidateType.ENGLISH_WORD ||
+                candidate.type == CandidateType.PERSONAL || candidate.type == CandidateType.EN_TO_ZH) {
                 View.GONE
             } else {
                 View.VISIBLE

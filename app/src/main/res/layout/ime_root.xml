@@ -579,7 +579,7 @@
                     android:background="@drawable/bg_key_action"
                     android:contentDescription="刪除"
                     android:padding="11dp"
-                    android:scaleType="fitCenter"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_backspace"
                     app:tint="@color/text_primary" />
 
@@ -726,6 +726,18 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/tvPictureHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="@string/clip_image_unsupported"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -745,7 +757,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
                     android:gravity="center"
-                    android:text="尚無複製內容\n複製文字後會自動顯示在這裡"
+                    android:text="@string/clip_empty"
                     android:textColor="@color/text_hint"
                     android:textSize="13sp"
                     android:visibility="gone" />
@@ -882,7 +894,7 @@
                     android:background="@drawable/bg_key_action"
                     android:contentDescription="刪除"
                     android:padding="9dp"
-                    android:scaleType="fitCenter"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_backspace"
                     app:tint="@color/text_primary" />
             </LinearLayout>

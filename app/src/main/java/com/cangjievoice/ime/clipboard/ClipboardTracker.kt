@@ -3,8 +3,12 @@ package com.cangjievoice.ime.clipboard
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.cangjievoice.ime.prefs.KeyboardPrefs
+import java.util.concurrent.Executors
 
 data class QuickPasteCandidate(
     val item: ClipboardItem,
@@ -17,7 +21,13 @@ class ClipboardTracker(
     private val onHistoryUpdated: () -> Unit = {},
 ) {
     private val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    private val store by lazy { ClipboardHistoryStore.deserialize(prefs.clipboardSerialized) }
+    private val vault = ClipboardVault(AndroidClipboardStorage(prefs)) { create -> AndroidClipboardStorage.key(create) }
+    private val main = Handler(Looper.getMainLooper())
+    private var items: List<ClipboardItem> = emptyList()
+    private var imageUri: Uri? = null
+    private var imageTime: Long? = null
+    private var session = 0L
+    private val active get() = listenerRegistered && prefs.clipboardEnabled
     private var listenerRegistered = false
     private var current: QuickPasteCandidate? = null
     private var removedTimestamp: Long? = null
@@ -30,6 +40,7 @@ class ClipboardTracker(
             try {
                 manager?.addPrimaryClipChangedListener(clipListener)
                 listenerRegistered = true
+                updateHistory()
             } catch (_: Exception) {
             }
         }
@@ -44,19 +55,30 @@ class ClipboardTracker(
             }
             listenerRegistered = false
         }
+        session++
+        items = emptyList()
+        imageUri = null
+        imageTime = null
         current = null
     }
 
+    fun currentImageUri(): Uri? = if (active) imageUri else null
+    fun currentImageTimestamp(): Long? = if (active) imageTime else null
+
     fun captureCurrentClip() {
-        if (!listenerRegistered || !prefs.clipboardEnabled) return
+        if (!active) return
         val previous = current
+        val previousImage = imageUri
+        val previousTime = imageTime
+        imageUri = null
+        imageTime = null
         current = try {
             readCandidate()
         } catch (_: Exception) {
             // Clipboard access may be revoked while the IME is losing focus.
             null
         }
-        if (previous != current) onHistoryUpdated()
+        if (previous != current || previousImage != imageUri || previousTime != imageTime) onHistoryUpdated()
     }
 
     private fun readCandidate(): QuickPasteCandidate? {
@@ -74,18 +96,32 @@ class ClipboardTracker(
         val clip = cm.primaryClip ?: return null
         if (isSensitive(clip.description)) return masked(clip.description)
         if (clip.itemCount != 1) return null
-        val value = clip.getItemAt(0).text ?: return null
+        val first = clip.getItemAt(0)
+        if (clip.description.hasMimeType("image/*")) {
+            imageUri = first.uri?.takeIf { it.scheme == "content" && !it.authority.isNullOrBlank() }
+            if (imageUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                imageTime = clip.description.timestamp.takeIf { it > 0 }
+            }
+            return null
+        }
+        val value = first.text ?: return null
         if (value.length > ClipboardHistoryStore.MAX_ITEM_LENGTH) return masked(clip.description)
         val text = value.toString()
         if (text.isBlank()) return null
         if (ClipboardPolicy.looksLikeCode(text)) return masked(clip.description)
         val time = timestamp(clip.description)
         if (time > now || time == removedTimestamp) return null
-        val existing = store.latestItem()
-        if (existing?.text == text && existing.timestamp == time) return QuickPasteCandidate(existing, false)
-        val item = store.add(text, time) ?: return null
-        persist()
-        return QuickPasteCandidate(item, false)
+        val existing = current?.item
+        if (existing?.text == text && existing.timestamp == time) return current
+        val saved = items.firstOrNull { it.text == text && it.timestamp == time }
+        if (saved != null) return QuickPasteCandidate(saved, false)
+        // Only publish a preview once the vault has accepted this capture.
+        val pending = QuickPasteCandidate(ClipboardItem(PENDING, text, time), false)
+        updateHistory { store ->
+            val latest = store.latestItem()
+            if (latest?.text != text || latest.timestamp != time) store.add(text, time)
+        }
+        return pending
     }
 
     private fun isSensitive(desc: ClipDescription): Boolean {
@@ -97,7 +133,7 @@ class ClipboardTracker(
     }
 
     fun getItems(): List<ClipboardItem> =
-        if (listenerRegistered && prefs.clipboardEnabled) store.getAll() else emptyList()
+        if (active) items else emptyList()
 
     // The panel follows the system clipboard even after the quick shortcut expires.
     fun maskedTimestamp(): Long? {
@@ -121,7 +157,7 @@ class ClipboardTracker(
         if (!listenerRegistered || !prefs.clipboardEnabled) return null
         val candidate = current ?: return null
         val item = candidate.item
-        if (consumed == (item.id to item.timestamp)) return null
+        if (item.id == PENDING || consumed == (item.id to item.timestamp)) return null
         return candidate.takeIf { ClipboardPolicy.fresh(item.timestamp, nowMs, it.isSensitive) }
     }
 
@@ -129,27 +165,38 @@ class ClipboardTracker(
         current?.item?.takeIf { it.id == id }?.let { consumed = it.id to it.timestamp }
     }
 
-    fun togglePin(id: Long) {
-        if (store.togglePin(id)) {
-            persist()
-            onHistoryUpdated()
-        }
-    }
+    fun togglePin(id: Long) = updateHistory { it.togglePin(id) }
 
-    fun delete(id: Long) {
-        if (store.delete(id)) {
-            if (current?.item?.id == id) forgetCurrent()
-            persist()
-            onHistoryUpdated()
-        }
-    }
+    fun delete(id: Long) = updateHistory { it.delete(id) }
 
-    fun clearUnpinned() {
-        if (store.clearUnpinned() > 0) {
-            val item = current?.takeUnless { it.isSensitive }?.item
-            if (item != null && store.getAll().none { it.id == item.id }) forgetCurrent()
-            persist()
-            onHistoryUpdated()
+    fun clearUnpinned() = updateHistory { it.clearUnpinned() }
+
+    private fun updateHistory(change: (ClipboardHistoryStore) -> Unit = {}) {
+        if (!active) return
+        val editor = session
+        worker.execute {
+            val snapshot = try {
+                vault.update(change)
+            } catch (_: Exception) {
+                // Missing key, damaged data or unavailable storage. Keep the previous snapshot intact.
+                null
+            }
+            main.post {
+                if (editor != session || !active) return@post
+                val capture = current?.takeUnless { it.isSensitive }?.item
+                if (snapshot != null) {
+                    items = snapshot
+                    if (capture != null) {
+                        val row = items.firstOrNull { it.timestamp == capture.timestamp && it.text == capture.text }
+                        if (row != null) current = QuickPasteCandidate(row, false)
+                        else if (capture.id != PENDING) forgetCurrent()
+                    }
+                } else if (capture?.id == PENDING) {
+                    // Offer a direct system paste, without caching unprotected text.
+                    current = QuickPasteCandidate(ClipboardItem(-1L, "", capture.timestamp), true)
+                }
+                onHistoryUpdated()
+            }
         }
     }
 
@@ -159,7 +206,10 @@ class ClipboardTracker(
         current = null
     }
 
-    private fun persist() {
-        prefs.clipboardSerialized = store.serialize()
+    private companion object {
+        const val PENDING = 0L
+
+        // Serialize writes across IME recreation; no Keystore or disk work runs on the UI thread.
+        val worker = Executors.newSingleThreadExecutor()
     }
 }
