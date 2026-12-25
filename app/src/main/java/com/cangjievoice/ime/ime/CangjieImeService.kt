@@ -1133,13 +1133,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     override fun isKeyPreviewEnabled(): Boolean = !privateField && prefs.keyPreviewEnabled
 
     private fun syncComposingToField() {
+        val raw = composingBuffer.toString()
         val display = if (currentMode.isChinese) {
-            CangjieRadicals.codeToRadicals(composingBuffer.toString())
+            CangjieRadicals.codeToRadicals(raw)
         } else {
-            composingBuffer.toString()
+            raw
         }
         tvComposing.text = display
-        currentInputConnection?.setComposingText(display, 1)
+        currentInputConnection?.setComposingText(raw, 1)
         refreshTopBarState()
     }
 
