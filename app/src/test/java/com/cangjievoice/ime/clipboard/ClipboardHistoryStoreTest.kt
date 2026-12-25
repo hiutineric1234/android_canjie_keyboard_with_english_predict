@@ -20,6 +20,30 @@ class ClipboardHistoryStoreTest {
         assertFalse(ClipboardPolicy.fresh(100, 180100, false))
     }
 
+    @Test fun deleteSuppressesOnlyTheCurrentCopyEvent() {
+        val store = ClipboardHistoryStore()
+        val older = store.add("older", 100L)!!
+        val current = store.add("current", 200L)!!
+        assertFalse(store.removeAndCheckCurrent(older.id, 200L))
+        assertTrue(store.removeAndCheckCurrent(current.id, 200L))
+        assertTrue(store.getAll().isEmpty())
+        val newCopy = store.add("current", 300L)!!
+        assertFalse(store.removeAndCheckCurrent(newCopy.id, 200L))
+    }
+
+    @Test fun clearRespectsPinsAndPendingImports() {
+        val store = ClipboardHistoryStore()
+        store.add("older", 100L)
+        val current = store.add("pinned", 200L)!!
+        store.togglePin(current.id)
+        assertFalse(store.removeAndCheckCurrent(null, 200L))
+        assertEquals(listOf(current.id), store.getAll().map { it.id })
+        store.togglePin(current.id)
+        assertTrue(store.removeAndCheckCurrent(null, 200L))
+        assertTrue(store.getAll().isEmpty())
+        assertTrue(store.removeAndCheckCurrent(null, 300L)) // import still queued
+        assertFalse(store.removeAndCheckCurrent(null, null)) // masked or no system clip
+    }
 
     @Test
     fun dedup_pin_clear_and_roundtrip() {

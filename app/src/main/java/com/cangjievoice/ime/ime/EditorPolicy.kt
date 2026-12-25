@@ -3,8 +3,11 @@ package com.cangjievoice.ime.ime
 import android.text.InputType
 
 /** Keep code conversion independent of contextual suggestions and editor text reads. */
-internal class EditorPolicy(type: Int, options: Int) {
-    val privacy = InputPrivacy.classify(type, options)
+internal class EditorPolicy(type: Int, options: Int, val deviceLocked: Boolean = false) {
+    val privacy = when (val kind = InputPrivacy.classify(type, options)) {
+        InputPrivacy.NORMAL -> if (deviceLocked) InputPrivacy.PRIVATE else kind
+        else -> kind
+    }
     private val inputClass = type and InputType.TYPE_MASK_CLASS
     private val variation = type and InputType.TYPE_MASK_VARIATION
     val numeric = inputClass == InputType.TYPE_CLASS_NUMBER || inputClass == InputType.TYPE_CLASS_PHONE

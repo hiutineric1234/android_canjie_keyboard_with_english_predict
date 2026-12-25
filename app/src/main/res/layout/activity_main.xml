@@ -367,6 +367,11 @@
                     style="@style/settings_heading"
                     android:text="@string/settings_voice_clipboard" />
 
+                <TextView
+                    style="@style/settings_note"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/settings_voice_handwriting_note" />
+
                 <LinearLayout style="@style/settings_row">
                     <TextView
                         android:id="@+id/tvStatusMic"

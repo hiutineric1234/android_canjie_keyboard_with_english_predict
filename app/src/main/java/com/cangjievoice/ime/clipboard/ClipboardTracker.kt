@@ -21,16 +21,15 @@ class ClipboardTracker(
     private val onHistoryUpdated: () -> Unit = {},
 ) {
     private val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    private val vault = ClipboardVault(AndroidClipboardStorage(prefs)) { create -> AndroidClipboardStorage.key(create) }
+    private val storage = AndroidClipboardStorage(prefs)
     private val main = Handler(Looper.getMainLooper())
     private var items: List<ClipboardItem> = emptyList()
     private var imageUri: Uri? = null
     private var imageTime: Long? = null
-    private var session = 0L
+    @Volatile private var session = 0L
     private val active get() = listenerRegistered && prefs.clipboardEnabled
-    private var listenerRegistered = false
+    @Volatile private var listenerRegistered = false
     private var current: QuickPasteCandidate? = null
-    private var removedTimestamp: Long? = null
     private var consumed: Pair<Long, Long>? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureCurrentClip() }
 
@@ -92,8 +91,10 @@ class ClipboardTracker(
             QuickPasteCandidate(ClipboardItem(-1L, "", timestamp(description)), true)
 
         // Check metadata before requesting any payload, then recheck the actual snapshot.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && removed(desc.timestamp)) return null
         if (isSensitive(desc)) return masked(desc)
         val clip = cm.primaryClip ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && removed(clip.description.timestamp)) return null
         if (isSensitive(clip.description)) return masked(clip.description)
         if (clip.itemCount != 1) return null
         val first = clip.getItemAt(0)
@@ -110,19 +111,21 @@ class ClipboardTracker(
         if (text.isBlank()) return null
         if (ClipboardPolicy.looksLikeCode(text)) return masked(clip.description)
         val time = timestamp(clip.description)
-        if (time > now || time == removedTimestamp) return null
+        if (time > now) return null
         val existing = current?.item
         if (existing?.text == text && existing.timestamp == time) return current
         val saved = items.firstOrNull { it.text == text && it.timestamp == time }
         if (saved != null) return QuickPasteCandidate(saved, false)
         // Only publish a preview once the vault has accepted this capture.
         val pending = QuickPasteCandidate(ClipboardItem(PENDING, text, time), false)
-        updateHistory { store ->
+        updateHistory(captureTime = time) { store ->
             val latest = store.latestItem()
             if (latest?.text != text || latest.timestamp != time) store.add(text, time)
         }
         return pending
     }
+
+    private fun removed(time: Long) = time > 0 && time == prefs.removedClipboardTimestamp
 
     private fun isSensitive(desc: ClipDescription): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -157,7 +160,7 @@ class ClipboardTracker(
         if (!listenerRegistered || !prefs.clipboardEnabled) return null
         val candidate = current ?: return null
         val item = candidate.item
-        if (item.id == PENDING || consumed == (item.id to item.timestamp)) return null
+        if (item.id == PENDING || consumed == (item.id to item.timestamp) || removed(item.timestamp)) return null
         return candidate.takeIf { ClipboardPolicy.fresh(item.timestamp, nowMs, it.isSensitive) }
     }
 
@@ -167,16 +170,41 @@ class ClipboardTracker(
 
     fun togglePin(id: Long) = updateHistory { it.togglePin(id) }
 
-    fun delete(id: Long) = updateHistory { it.delete(id) }
+    fun delete(id: Long) = remove(id)
 
-    fun clearUnpinned() = updateHistory { it.clearUnpinned() }
+    fun clearUnpinned() = remove(null)
 
-    private fun updateHistory(change: (ClipboardHistoryStore) -> Unit = {}) {
+    private fun remove(id: Long?) {
+        if (!active) return
+        val clip = current?.takeUnless { it.isSensitive }?.item
+        val timestamp = clip?.timestamp
+        if (clip != null && (if (id == null) !clip.isPinned else id == clip.id)) {
+            // Reject taps immediately while the serialized deletion is in flight.
+            markQuickPasteUsed(clip.id)
+            onHistoryUpdated()
+        }
+        updateHistory { store ->
+            // Resolve pin changes in worker order. A finish callback can arrive before
+            // the next UI snapshot, so the worker also records the deletion.
+            if (store.removeAndCheckCurrent(id, timestamp) && timestamp != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                prefs.removedClipboardTimestamp = timestamp
+            }
+        }
+    }
+
+    private fun updateHistory(captureTime: Long? = null, change: (ClipboardHistoryStore) -> Unit = {}) {
         if (!active) return
         val editor = session
         worker.execute {
+            // Explicit removals survive an editor change. Automatic imports do not.
+            fun allowed() = captureTime == null || (editor == session && active && !removed(captureTime))
             val snapshot = try {
-                vault.update(change)
+                val guarded = GuardedClipboardStorage(storage, ::allowed)
+                val vault = ClipboardVault(guarded) { create -> AndroidClipboardStorage.key(create) }
+                vault.update { store ->
+                    if (allowed()) change(store)
+                }
             } catch (_: Exception) {
                 // Missing key, damaged data or unavailable storage. Keep the previous snapshot intact.
                 null
@@ -184,12 +212,14 @@ class ClipboardTracker(
             main.post {
                 if (editor != session || !active) return@post
                 val capture = current?.takeUnless { it.isSensitive }?.item
-                if (snapshot != null) {
-                    items = snapshot
+                if (snapshot != null) items = snapshot
+                if (capture != null && removed(capture.timestamp)) {
+                    current = null
+                } else if (snapshot != null) {
                     if (capture != null) {
                         val row = items.firstOrNull { it.timestamp == capture.timestamp && it.text == capture.text }
                         if (row != null) current = QuickPasteCandidate(row, false)
-                        else if (capture.id != PENDING) forgetCurrent()
+                        else if (capture.id != PENDING) current = null
                     }
                 } else if (capture?.id == PENDING) {
                     // Offer a direct system paste, without caching unprotected text.
@@ -200,16 +230,29 @@ class ClipboardTracker(
         }
     }
 
-    private fun forgetCurrent() {
-        // Android 8+ identifies the same system clip across editor switches.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) removedTimestamp = current?.item?.timestamp
-        current = null
-    }
-
     private companion object {
         const val PENDING = 0L
 
         // Serialize writes across IME recreation; no Keystore or disk work runs on the UI thread.
         val worker = Executors.newSingleThreadExecutor()
     }
+}
+
+/** A slow Keystore call may outlive the editor. Recheck just before persisting ciphertext. */
+internal class GuardedClipboardStorage(
+    private val storage: ClipboardStorage,
+    private val allowed: () -> Boolean,
+) : ClipboardStorage by storage {
+    override fun replace(encrypted: ByteArray) = allowed() && storage.replace(encrypted)
+}
+
+/** A null id means clear unpinned. An import can still be pending when clear is tapped. */
+internal fun ClipboardHistoryStore.removeAndCheckCurrent(id: Long?, timestamp: Long?): Boolean {
+    val matched = timestamp != null && if (id == null) {
+        getAll().none { it.timestamp == timestamp && it.isPinned }
+    } else {
+        getAll().any { it.id == id && it.timestamp == timestamp }
+    }
+    if (id == null) clearUnpinned() else delete(id)
+    return matched
 }

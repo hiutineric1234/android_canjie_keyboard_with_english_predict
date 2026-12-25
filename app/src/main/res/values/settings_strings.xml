@@ -40,7 +40,8 @@
     <string name="settings_simple_note">隱藏部分功能鍵和符號提示</string>
     <string name="settings_key_preview">按鍵時放大顯示字母</string>
     <string name="settings_haptic">按鍵震動</string>
-    <string name="settings_voice_clipboard">語音與剪貼簿</string>
+    <string name="settings_voice_clipboard">語音、手寫與剪貼簿</string>
+    <string name="settings_voice_handwriting_note">系統語音服務可能會將語音傳送至雲端處理。手寫輸入會按需要下載辨識模型。</string>
     <string name="settings_mic">麥克風權限</string>
     <string name="settings_mic_granted">✓　已允許使用麥克風</string>
     <string name="settings_allow_mic">允許</string>
@@ -49,7 +50,7 @@
     <string name="settings_cantonese">廣東話（香港）</string>
     <string name="settings_mandarin">國語（台灣）</string>
     <string name="settings_clipboard">剪貼簿記錄與快速貼上</string>
-    <string name="settings_clipboard_note">文字和圖片會加密儲存在這部裝置上。關閉後會停止新增記錄，並保留已有的記錄。</string>
+    <string name="settings_clipboard_note">預設開啟。未標示為敏感的文字和圖片會加密儲存在本機，已識別的驗證碼除外。\n密碼等私人欄位會隱藏記錄。關閉後會停止新增，並保留現有記錄。</string>
     <string name="settings_back">返回設定</string>
     <string name="settings_mode_tip">在空白鍵上左右滑動，即可切換已啟用的鍵盤。</string>
     <string name="settings_mode_cj3">倉頡三代</string>

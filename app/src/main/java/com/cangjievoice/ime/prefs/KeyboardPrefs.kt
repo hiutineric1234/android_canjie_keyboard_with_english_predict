@@ -155,6 +155,11 @@ class KeyboardPrefs(context: Context) {
     internal val encryptedClipboard: String?
         get() = prefs.getString(KEY_CLIPBOARD_ENCRYPTED, null)
 
+    // Android 8+ identifies a clipboard event by timestamp, even across IME restarts.
+    internal var removedClipboardTimestamp: Long
+        get() = prefs.getLong(KEY_REMOVED_CLIPBOARD_TIMESTAMP, 0L)
+        set(value) = prefs.edit().putLong(KEY_REMOVED_CLIPBOARD_TIMESTAMP, value).apply()
+
     /** Background worker only. Retire the plaintext value in the same disk transaction. */
     internal fun replaceClipboard(encrypted: String): Boolean = prefs.edit()
         .putString(KEY_CLIPBOARD_ENCRYPTED, encrypted)
@@ -185,5 +190,6 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_SIMPLIFIED_OUTPUT = "simplified_output_enabled"
         private const val KEY_CLIPBOARD_DATA = "clipboard_data"
         private const val KEY_CLIPBOARD_ENCRYPTED = "clipboard_encrypted_v1"
+        private const val KEY_REMOVED_CLIPBOARD_TIMESTAMP = "clipboard_removed_timestamp"
     }
 }

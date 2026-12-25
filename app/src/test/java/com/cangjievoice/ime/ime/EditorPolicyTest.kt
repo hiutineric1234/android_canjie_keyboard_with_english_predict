@@ -7,6 +7,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorPolicyTest {
+    @Test fun lockedQuickReplyDisablesPrivateDataWithoutBlockingLocalConversion() {
+        for (type in listOf(InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)) {
+            val locked = EditorPolicy(type, 0, deviceLocked = true)
+            assertTrue(locked.privacy == InputPrivacy.PRIVATE)
+            assertFalse(locked.allowPersonal)
+            assertFalse(locked.prose)
+            assertTrue(locked.directTyping(chinese = false))
+            assertFalse(locked.directTyping(chinese = true))
+            assertTrue(EditorPolicy(type, 0, deviceLocked = false).allowPersonal)
+        }
+    }
+
+    @Test fun lockedPasswordAndPinStillBypassComposition() {
+        for (type in listOf(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)) {
+            val locked = EditorPolicy(type, 0, deviceLocked = true)
+            assertTrue(locked.privacy == InputPrivacy.PASSWORD)
+            assertTrue(locked.directTyping(chinese = true))
+            assertFalse(locked.allowPersonal)
+        }
+    }
+
     @Test fun personalSuggestionsOnlyInOrdinaryTextOrEmailFields() {
         val ordinary = InputType.TYPE_CLASS_TEXT
         for (variation in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,

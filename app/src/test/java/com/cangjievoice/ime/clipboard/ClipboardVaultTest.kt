@@ -27,6 +27,21 @@ class ClipboardVaultTest {
 
     private fun key() = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
+    @Test fun editorClosingDuringEncryptionCancelsThePendingCapture() {
+        val storage = MemoryStorage()
+        var active = true
+        val guarded = GuardedClipboardStorage(storage) { active }
+        val vault = ClipboardVault(guarded) {
+            active = false
+            key()
+        }
+        assertThrows(IllegalStateException::class.java) {
+            vault.update { it.add("in flight", 100L) }
+        }
+        assertEquals(0, storage.writes)
+        assertNull(storage.sealed)
+    }
+
     @Test fun migratesPinsAndSpecialCharactersWithoutRewritingOnReads() {
         val original = ClipboardHistoryStore()
         val first = original.add("香港\nline 2\t\\folder 🍵", 12)!!

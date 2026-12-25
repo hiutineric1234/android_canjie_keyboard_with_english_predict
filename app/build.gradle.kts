@@ -25,7 +25,11 @@ android {
                 matchingFallbacks += "release"
             }
         }
+        // Full-feature distribution APK. Keep it independent of development installs.
+        // The signing key stays outside Gradle, the project, and the APK.
         release {
+            applicationIdSuffix = ".online"
+            isDebuggable = false
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

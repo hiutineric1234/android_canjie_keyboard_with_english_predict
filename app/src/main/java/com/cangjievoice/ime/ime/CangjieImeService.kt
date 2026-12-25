@@ -4,8 +4,11 @@ import android.Manifest
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
@@ -186,6 +189,23 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var currentCandidates: List<Candidate> = emptyList()
     private var hasSelection = false
     private var currentCalcMatch: CalcMatch? = null
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private fun isDeviceLocked(): Boolean =
+        keyguard?.let { it.isDeviceLocked || it.isKeyguardLocked } ?: true
+
+    // Screen-off can precede the framework finishing the current input view.
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF && editorActive) endVisibleSession()
+        }
+    }
+
+    private fun endVisibleSession() {
+        window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        finishEditorSession()
+        requestHideSelf(0)
+    }
+
     private var editor = EditorPolicy(0, 0)
     private var editorActive = false
     private val privateField get() = editor.privacy != InputPrivacy.NORMAL
@@ -209,6 +229,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onCreate() {
         super.onCreate()
+        ContextCompat.registerReceiver(
+            this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         prefs = KeyboardPrefs(this)
         currentMode = prefs.lastActiveMode
         dataSource = AndroidSqliteDataSource(this)
@@ -530,6 +553,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun setupToolbarClicks(view: View) {
         btnToolsMenu.setOnClickListener {
+            if (!editorActive || editor.deviceLocked) return@setOnClickListener
             onKeyPressFeedback()
             if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
             if (toolsPanel.visibility == View.VISIBLE) {
@@ -747,9 +771,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        val nextEditor = EditorPolicy(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0)
+        updateEditorPolicy(attribute, restarting)
+    }
+
+    private fun updateEditorPolicy(attribute: EditorInfo?, restarting: Boolean) {
+        val nextEditor = EditorPolicy(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0, isDeviceLocked())
         // Some editors restart input without a matching finish callback.
-        val keepAutofill = restarting && editorActive && editor.privacy == nextEditor.privacy
+        val keepAutofill = restarting && editorActive && !nextEditor.deviceLocked &&
+            editor.deviceLocked == nextEditor.deviceLocked && editor.privacy == nextEditor.privacy
         editor = nextEditor
         if (editorActive) finishEditorSession(keepAutofill)
         if (privateField || offlineBuild) {
@@ -761,6 +790,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // The same input connection can survive a lock/unlock cycle.
+        if (editor.deviceLocked != isDeviceLocked()) updateEditorPolicy(info, restarting = false)
         if (appliedNightMode != desiredNightMode || appliedStyle != prefs.keyboardStyle ||
             appliedRoundedFont != prefs.roundedFontEnabled) {
             autofill.clear()
@@ -814,6 +845,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        if (editorActive && editor.deviceLocked != isDeviceLocked()) {
+            endVisibleSession()
+            return
+        }
         if (allowClipboard) {
             clipboardTracker.captureCurrentClip()
             refreshClipboardUi()
@@ -852,6 +887,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOffReceiver)
         editorActive = false
         personal.stop()
         autofill.clear()
@@ -1700,7 +1736,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val masked = if (allowClipboard) clipboardTracker.maskedTimestamp() else null
         btnMaskedClip.tag = masked
         btnMaskedClip.visibility = if (masked != null) View.VISIBLE else View.GONE
-        val items = clipboardTracker.getItems()
+        val items = if (allowClipboard) clipboardTracker.getItems() else emptyList()
         val images = if (allowClipboard) {
             pictures.observe(clipboardTracker.currentImageUri(), clipboardTracker.currentImageTimestamp())
             pictures.items
@@ -1720,7 +1756,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean =
-        editorActive && autofill.show(response, desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
+        editorActive && !editor.deviceLocked && autofill.show(response, desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
 
     private val expireChip = Runnable { refreshQuickPasteChip() }
     private var dismissedImageTime: Long? = null
@@ -1978,6 +2014,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun executeToolbarTool(tool: ToolbarTool) {
+        if (!editorActive || editor.deviceLocked) return
         when (tool) {
             ToolbarTool.TRAD_SIMP -> {
                 dismissPredictions()
@@ -2030,6 +2067,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         (btnQuickPasteChip.parent as? ViewGroup)?.removeView(btnQuickPasteChip)
         toolbarMiddleContainer.removeAllViews()
         pinnedToolViews.clear()
+        if (editor.deviceLocked) return
 
         val dp6 = keyboardBuilder.dp(6f)
         val dp7 = keyboardBuilder.dp(7f)
@@ -2045,6 +2083,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 contentDescription = "貼上"
                 setOnClickListener {
+                    if (!editorActive || editor.deviceLocked) return@setOnClickListener
                     onKeyPressFeedback()
                     currentInputConnection?.performContextMenuAction(android.R.id.paste)
                 }
@@ -2590,7 +2629,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         rootView?.findViewById<View>(R.id.btnMicIdle)?.visibility = mediaVisibility
         rootView?.findViewById<View>(R.id.btnMicComposing)?.visibility = mediaVisibility
         rootView?.findViewById<View>(R.id.btnMicAutofill)?.visibility = mediaVisibility
-        btnToolsMenu.visibility = if (passwordField) View.GONE else View.VISIBLE
+        btnToolsMenu.visibility = if (passwordField || editor.deviceLocked) View.GONE else View.VISIBLE
         // The idle branch refreshes the paste chip and builds the toolbar once.
         when {
             isVoiceActive -> {

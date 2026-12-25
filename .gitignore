@@ -9,3 +9,16 @@ scripts/raw/
 *.hprof
 .DS_Store
 Thumbs.db
+
+# Local Android signing material and signed packages
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.dpapi
+*.apk
+*.apk.idsig
+*.aab
+key.properties
+keystore.properties
+signing.properties
