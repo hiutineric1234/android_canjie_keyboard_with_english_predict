@@ -331,6 +331,16 @@
                 <Spinner
                     android:id="@+id/spKeyboardHeight"
                     style="@style/settings_spinner" />
+                <TextView
+                    style="@style/settings_note"
+                    android:labelFor="@id/spCursorSensitivity"
+                    android:text="@string/settings_cursor_sensitivity" />
+                <Spinner
+                    android:id="@+id/spCursorSensitivity"
+                    style="@style/settings_spinner" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_cursor_gestures" />
                 <View style="@style/settings_divider" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch

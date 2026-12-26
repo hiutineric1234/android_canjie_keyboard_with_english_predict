@@ -30,6 +30,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
@@ -217,6 +218,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private var editor = EditorPolicy(0, 0)
     private var editorActive = false
+    private var cursorConnection: InputConnection? = null
     private val privateField get() = editor.privacy != InputPrivacy.NORMAL
     private val passwordField get() = editor.privacy == InputPrivacy.PASSWORD
     private val allowTools get() = editorActive && !privateField && !offlineBuild
@@ -783,6 +785,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             autofill.clear()
             setInputView(onCreateInputView())
         }
+        cursorConnection = null
         editorActive = true
         currentEditorInfo = info
         personal.start(editor)
@@ -843,6 +846,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun finishEditorSession(keepAutofill: Boolean = false) {
+        cursorConnection = null
         editorActive = false
         currentEditorInfo = null
         personal.stop()
@@ -1102,7 +1106,48 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    override fun onSpaceLongPress() {
+    override fun cursorStepDp() = prefs.cursorSensitivity.stepDp
+
+    override fun onCursorMove(steps: Int) {
+        if (!editorActive || editor.deviceLocked || steps == 0) return
+        val connection = currentInputConnection ?: return
+        if (cursorConnection == null) {
+            cursorConnection = connection
+            lastSpaceTapMs = 0L
+            quickPunctBar.visibility = View.GONE
+            dismissPredictions()
+            // Leave unfinished text exactly where it is. Recommitting here can replace a
+            // selection, insert a candidate or cause the caret to jump back on release.
+            val finishSpan = composingBuffer.isNotEmpty() || voicePartialText.isNotEmpty()
+            if (isVoiceActive) {
+                voicePartialText = ""
+                stopVoiceTyping(keepStatusBriefly = false)
+            }
+            if (composingBuffer.isNotEmpty()) clearComposing()
+            if (finishSpan) connection.finishComposingText()
+        }
+        if (connection !== cursorConnection) return
+        // Let the editor handle visual direction, text boundaries and emoji clusters.
+        // Never read surrounding text or calculate UTF-16 offsets to move the caret.
+        val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(kotlin.math.abs(steps).coerceAtMost(64)) {
+            sendDownUpKeyEvents(key)
+        }
+    }
+
+    override fun onCursorEnd(cancelled: Boolean) {
+        val previous = cursorConnection ?: return
+        cursorConnection = null
+        if (cancelled || !editorActive || previous !== currentInputConnection) return
+        if (!privateField && !currentMode.isChinese && !hasSelection) {
+            updateAutoCapitalization()
+            keyboardBuilder.updateShiftUi(shiftState)
+        }
+    }
+
+    override fun onSpacePicker() {
+        if (!editorActive) return
+        lastSpaceTapMs = 0L
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showInputMethodPicker()
@@ -1365,6 +1410,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         hasSelection = newSelStart != newSelEnd
+        // Skip intermediate lookups while dragging. The final position updates the shift key.
+        if (cursorConnection != null) return
         if (isVoiceActive && voicePartialText.isNotEmpty() &&
             (hasSelection || (candidatesEnd >= 0 && newSelEnd != candidatesEnd))
         ) {

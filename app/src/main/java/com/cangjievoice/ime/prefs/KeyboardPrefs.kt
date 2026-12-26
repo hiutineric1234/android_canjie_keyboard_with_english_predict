@@ -98,6 +98,13 @@ class KeyboardPrefs(context: Context) {
         get() = KeyboardHeight.fromId(prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeight.TALL.id))
         set(value) = prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.id).apply()
 
+    var cursorSensitivity: CursorSensitivity
+        get() {
+            val stored = prefs.getString(KEY_CURSOR_SENSITIVITY, null)
+            return CursorSensitivity.entries.firstOrNull { it.name == stored } ?: CursorSensitivity.NORMAL
+        }
+        set(value) = prefs.edit().putString(KEY_CURSOR_SENSITIVITY, value.name).apply()
+
     var simpleLayoutEnabled: Boolean
         get() = prefs.getBoolean(KEY_SIMPLE_LAYOUT, false)
         set(value) = prefs.edit().putBoolean(KEY_SIMPLE_LAYOUT, value).apply()
@@ -229,6 +236,7 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_KEYBOARD_STYLE = "keyboard_style"
         private const val KEY_KEYBOARD_THEME = "keyboard_theme"
         private const val KEY_KEYBOARD_HEIGHT = "keyboard_height"
+        private const val KEY_CURSOR_SENSITIVITY = "cursor_sensitivity"
         private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_EMOJI_HISTORY = "emoji_history_v1"

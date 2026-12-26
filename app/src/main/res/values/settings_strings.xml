@@ -35,6 +35,11 @@
     <string name="settings_auto_cap">英文句首自動大寫</string>
     <string name="settings_layout">版面與按鍵</string>
     <string name="settings_height">鍵盤高度</string>
+    <string name="settings_cursor_sensitivity">空白鍵游標靈敏度</string>
+    <string name="settings_cursor_slow">慢</string>
+    <string name="settings_cursor_normal">標準（預設）</string>
+    <string name="settings_cursor_fast">快</string>
+    <string name="settings_cursor_gestures">在空白鍵上快速左右滑動可切換輸入模式。按住 0.35 秒後左右拖動可移動游標，原地放開則顯示系統鍵盤清單。</string>
     <string name="settings_numbers">顯示數字列</string>
     <string name="settings_simple">簡約版面</string>
     <string name="settings_simple_note">隱藏部分功能鍵和符號提示</string>
@@ -62,7 +67,7 @@
     <string name="settings_clipboard_never">永不自動清除</string>
     <string name="settings_clipboard_retention_note">從複製時開始計時。縮短時間會清除已到期的記錄，即使已關閉新增記錄。已釘選的文字和圖片會保留。</string>
     <string name="settings_back">返回設定</string>
-    <string name="settings_mode_tip">在空白鍵上左右滑動，即可切換已啟用的鍵盤。</string>
+    <string name="settings_mode_tip">在空白鍵上快速左右滑動，即可切換已啟用的輸入模式。</string>
     <string name="settings_mode_cj3">倉頡三代</string>
     <string name="settings_mode_cj3_note">「作」的字根是人竹尸（OHS）</string>
     <string name="settings_mode_cj5">倉頡五代</string>

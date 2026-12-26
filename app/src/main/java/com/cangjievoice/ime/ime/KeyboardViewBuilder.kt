@@ -3,6 +3,7 @@ package com.cangjievoice.ime.ime
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.drawable.InsetDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -18,7 +19,6 @@ import androidx.core.content.ContextCompat
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.engine.CangjieRadicals
 import com.cangjievoice.ime.engine.InputMode
-import kotlin.math.abs
 
 enum class KeyboardPage {
     ALPHA,
@@ -39,7 +39,7 @@ enum class ShiftState {
  * - Dual-label Cangjie/Quick keys (radical + tiny QWERTY letter + 1-0 top-row hints)
  * - Long-press Q-P for digits, Z for '*' wildcard, '.'/'。' for quick punctuation strip
  * - Hold-to-repeat Backspace
- * - Gboard Spacebar horizontal swipe cursor control
+ * - Quick swipes switch languages, a stationary hold arms horizontal cursor control
  * - Signature pill-shaped blue Enter key
  */
 class KeyboardViewBuilder(
@@ -54,7 +54,10 @@ class KeyboardViewBuilder(
         fun onBackspaceReleased()
         fun onEnter()
         fun onSpaceTap()
-        fun onSpaceLongPress()
+        fun onSpacePicker()
+        fun cursorStepDp(): Float
+        fun onCursorMove(steps: Int)
+        fun onCursorEnd(cancelled: Boolean)
         fun onSpaceSwipeMode(direction: Int)
         fun onShiftTap()
         fun onShiftLongPress()
@@ -69,6 +72,7 @@ class KeyboardViewBuilder(
     private val handler = Handler(Looper.getMainLooper())
     private val previewPopup = KeyPreviewPopup(context)
     private var backspaceRepeatRunnable: Runnable? = null
+    private var cancelSpaceTouch: (() -> Unit)? = null
 
     // Cached references for <0.2ms in-place Shift updates (zero view rebuilds while typing)
     private val alphaLetterViews = ArrayList<Pair<Char, TextView>>(26)
@@ -116,6 +120,7 @@ class KeyboardViewBuilder(
     fun dp(value: Float): Int = (value * density).toInt()
 
     fun dismissPopups() {
+        cancelSpaceTouch?.invoke()
         handler.removeCallbacksAndMessages(null)
         previewPopup.dismiss()
         stopBackspaceRepeat()
@@ -136,9 +141,8 @@ class KeyboardViewBuilder(
         simpleLayout: Boolean = false,
         emailField: Boolean = false,
     ) {
-        handler.removeCallbacksAndMessages(null)
-        previewPopup.dismiss()
-        stopBackspaceRepeat()
+        dismissPopups()
+        cancelSpaceTouch = null
         alphaLetterViews.clear()
         shiftFrame = null
         shiftIcon = null
@@ -849,63 +853,86 @@ class KeyboardViewBuilder(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             skin.applyKey(this, R.drawable.bg_key_space)
             layoutParams = keyLayoutParams(weight)
-            contentDescription = "空白鍵（左右滑動切換輸入模式，長按切換系統鍵盤）"
+            contentDescription = context.getString(R.string.spacebar_gesture_description)
+            isSingleLine = true
         }
-
-        val cancelLongPressPx = dp(14f).toFloat()
-        val swipeThresholdPx = dp(44f).toFloat()
+        val normalText = tv.text
+        val normalColor = tv.textColors
+        val gesture = SpacebarGesture()
         var downX = 0f
-        var swiped = false
-        var longPressed = false
+        var downY = 0f
+        var pointer = MotionEvent.INVALID_POINTER_ID
+        var pressedAt = 0L
 
-        val longPressRunnable = Runnable {
-            if (!swiped) {
-                longPressed = true
+        val arm = Runnable {
+            if (tv.isShown && gesture.hold()) {
                 callbacks.onKeyPressFeedback()
-                callbacks.onSpaceLongPress()
+                // Use the selected chip palette, not its transient pressed tint.
+                tv.isPressed = false
+                tv.text = context.getString(R.string.spacebar_cursor_active)
+                skin.applyChip(tv, active = true)
+                tv.background = InsetDrawable(tv.background, dp(2f), dp(3f), dp(2f), dp(3f))
             }
         }
 
+        fun end(cancelled: Boolean) {
+            handler.removeCallbacks(arm)
+            pointer = MotionEvent.INVALID_POINTER_ID
+            tv.isPressed = false
+            if (gesture.held) {
+                tv.text = normalText
+                tv.setTextColor(normalColor)
+                skin.applyKey(tv, R.drawable.bg_key_space)
+                callbacks.onCursorEnd(cancelled)
+            }
+            if (cancelled) gesture.cancel() else when (gesture.release()) {
+                SpacebarGesture.Action.Tap -> tv.performClick()
+                SpacebarGesture.Action.Picker -> callbacks.onSpacePicker()
+                else -> Unit
+            }
+        }
+        cancelSpaceTouch = { end(cancelled = true) }
         tv.setOnClickListener { callbacks.onSpaceTap() }
+        tv.setOnLongClickListener {
+            // Accessibility long-clicks do not come with a touch sequence.
+            callbacks.onSpacePicker()
+            true
+        }
         tv.isSoundEffectsEnabled = false
-        tv.setOnTouchListener { v, event ->
+        tv.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    downX = event.x
-                    swiped = false
-                    longPressed = false
+                    pointer = event.getPointerId(0)
+                    downX = event.rawX
+                    downY = event.rawY
+                    pressedAt = event.eventTime
+                    gesture.press(callbacks.cursorStepDp())
+                    tv.isPressed = true
                     callbacks.onKeyPressFeedback()
-                    handler.postDelayed(longPressRunnable, SPACE_LONG_PRESS_MS)
-                    true
+                    handler.postAtTime(arm, pressedAt + SpacebarGesture.HOLD_MS)
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.x - downX
-                    if (abs(dx) >= cancelLongPressPx) {
-                        handler.removeCallbacks(longPressRunnable)
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    if (pointer != event.getPointerId(0)) return@setOnTouchListener true
+                    if (gesture.pending && event.eventTime - pressedAt >= SpacebarGesture.HOLD_MS) {
+                        arm.run()
                     }
-                    if (!swiped && !longPressed && abs(dx) >= swipeThresholdPx) {
-                        swiped = true
-                        callbacks.onKeyPressFeedback()
-                        callbacks.onSpaceSwipeMode(if (dx > 0) 1 else -1)
+                    // Raw coordinates stay continuous even outside the key or if suggestions change height.
+                    val action = gesture.move((event.rawX - downX) / density, (event.rawY - downY) / density)
+                    if (!gesture.pending) handler.removeCallbacks(arm)
+                    when (action) {
+                        is SpacebarGesture.Action.Move -> callbacks.onCursorMove(action.steps)
+                        is SpacebarGesture.Action.Switch -> {
+                            end(cancelled = true)
+                            callbacks.onKeyPressFeedback()
+                            callbacks.onSpaceSwipeMode(action.direction)
+                        }
+                        else -> Unit
                     }
-                    true
+                    if (event.actionMasked == MotionEvent.ACTION_UP) end(cancelled = false)
                 }
-                MotionEvent.ACTION_UP -> {
-                    handler.removeCallbacks(longPressRunnable)
-                    v.isPressed = false
-                    if (!swiped && !longPressed) {
-                        v.performClick()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(longPressRunnable)
-                    v.isPressed = false
-                    true
-                }
-                else -> false
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> end(cancelled = true)
             }
+            true
         }
         return tv
     }
@@ -1018,7 +1045,6 @@ class KeyboardViewBuilder(
 
     companion object {
         private const val LONG_PRESS_MS = 380L
-        private const val SPACE_LONG_PRESS_MS = 420L
         private const val BACKSPACE_INITIAL_DELAY_MS = 400L
         private const val BACKSPACE_REPEAT_MS = 55L
     }

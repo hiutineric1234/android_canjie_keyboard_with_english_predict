@@ -37,6 +37,7 @@ import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.ime.KeyboardSkin
 import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.prefs.ClipboardRetention
+import com.cangjievoice.ime.prefs.CursorSensitivity
 import com.cangjievoice.ime.prefs.KeyboardHeight
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import com.cangjievoice.ime.prefs.KeyboardStyle
@@ -236,6 +237,18 @@ class MainActivity : AppCompatActivity() {
         bindChoices(binding.spKeyboardHeight, KeyboardHeight.entries, prefs.keyboardHeight, { it.label }) {
             prefs.keyboardHeight = it
         }
+        bindChoices(
+            binding.spCursorSensitivity,
+            CursorSensitivity.entries,
+            prefs.cursorSensitivity,
+            { sensitivity ->
+                getString(when (sensitivity) {
+                    CursorSensitivity.SLOW -> R.string.settings_cursor_slow
+                    CursorSensitivity.NORMAL -> R.string.settings_cursor_normal
+                    CursorSensitivity.FAST -> R.string.settings_cursor_fast
+                })
+            }
+        ) { prefs.cursorSensitivity = it }
         if (!offlineBuild) {
             bindChoices(
                 binding.spVoiceLang,

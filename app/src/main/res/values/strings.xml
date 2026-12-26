@@ -8,4 +8,6 @@
     <string name="masked_clip">🔒  **********</string>
     <string name="paste_masked_clip">貼上目前剪貼簿的隱藏內容</string>
     <string name="masked_clip_action">點按貼上 · 不儲存</string>
+    <string name="spacebar_gesture_description">空白鍵，快速左右滑動可切換輸入模式，按住後拖動可移動游標，按住原地放開可選擇系統鍵盤</string>
+    <string name="spacebar_cursor_active">‹　游標移動　›</string>
 </resources>
