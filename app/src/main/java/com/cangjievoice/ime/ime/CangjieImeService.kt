@@ -78,6 +78,7 @@ import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
 import com.cangjievoice.ime.prefs.FunctionKey
 import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
+import com.cangjievoice.ime.ui.PersonalSuggestionsActivity
 import kotlin.math.hypot
 import com.cangjievoice.ime.voice.SpokenPunctuation
 import com.cangjievoice.ime.voice.VoiceConfig
@@ -149,6 +150,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var topStripContainer: View
     private lateinit var toolbarMiddleContainer: LinearLayout
     private lateinit var toolGrid: ToolGrid
+    private lateinit var utility: UtilityPanel
     private lateinit var toolsFolderGrid: LinearLayout
     private lateinit var tvToolsHint: TextView
     private lateinit var dragDropIndicator: View
@@ -396,6 +398,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onCreateInputView(): View {
+        if (::utility.isInitialized) utility.close()
         emojiPicker?.close()
         emojiPicker = null
         if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
@@ -467,6 +470,20 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         topStripContainer = view.findViewById(R.id.topStripContainer)
         toolbarMiddleContainer = view.findViewById(R.id.toolbarMiddleContainer)
         toolGrid = ToolGrid(view, skin)
+        utility = UtilityPanel(
+            view.findViewById(R.id.utilityPanel), skin, prefs, serviceScope,
+            allowed = { toolAccess.allows(it) && !isDeviceLocked() },
+            ordinary = { editorActive && editor.allowSmartInput && !isDeviceLocked() },
+            feedback = ::onKeyPressFeedback, exit = ::showKeyboardTray,
+            insert = { value ->
+                toolAccess.available && !isDeviceLocked() && currentInputConnection?.commitText(value, 1) == true
+            },
+            manage = {
+                showKeyboardTray()
+                startActivity(Intent(this, PersonalSuggestionsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            protect = ::updateWindowProtection,
+        )
         toolsFolderGrid = view.findViewById(R.id.toolsFolderGrid)
         tvToolsHint = view.findViewById(R.id.tvToolsHint)
         dragDropIndicator = view.findViewById(R.id.dragDropIndicator)
@@ -743,6 +760,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun resetEditorTools() {
+        if (::utility.isInitialized) utility.close()
         emojiPicker?.close()
         englishContext = ""
         mainHandler.removeCallbacksAndMessages(null)
@@ -794,6 +812,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         val secure = !editorActive || privateField || offlineBuild || autofill.visible ||
             personal.candidates.isNotEmpty() ||
             (::clipboardPanel.isInitialized && clipboardPanel.isVisible) ||
+            (::utility.isInitialized && utility.showingPersonal) ||
             (::btnQuickPasteChip.isInitialized && btnQuickPasteChip.isVisible && idleStrip.isVisible)
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         if (secure == (target.attributes.flags and flag != 0)) return
@@ -904,6 +923,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onDestroy() {
+        if (::utility.isInitialized) utility.close()
         stopObservingRanking?.invoke()
         stopObservingFunctionKey?.invoke()
         stopObservingClipboard?.invoke()
@@ -2046,6 +2066,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
         leaveHandwriting()
         keyboardRowsContainer.visibility = View.VISIBLE
+        utility.close()
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
@@ -2063,6 +2084,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         leaveHandwriting()
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
+        utility.close()
         if (!isToolDragging) rebuildToolsFolder(page)
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.VISIBLE
@@ -2082,6 +2104,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         numpadCalcBar.visibility = View.GONE
         isHandwritingActive = true
         keyboardRowsContainer.visibility = View.GONE
+        utility.close()
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.VISIBLE
         candidateGridOverlay.visibility = View.GONE
@@ -2103,6 +2126,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
         keyboardRowsContainer.visibility = View.GONE
+        utility.close()
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
@@ -2133,7 +2157,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     )
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && (emojiPanelOpen() || functionMenuOpen())) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && (emojiPanelOpen() || functionMenuOpen() || utilityOpen())) {
             if (event.repeatCount == 0) event.startTracking()
             return true
         }
@@ -2142,6 +2166,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled) {
+            if (utilityOpen()) {
+                utility.back()
+                return true
+            }
             if (emojiPanelOpen() && emojiPicker?.back() == true) return true
             if (functionMenuOpen()) {
                 showKeyboardTray()
@@ -2150,6 +2178,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
         return super.onKeyUp(keyCode, event)
     }
+
+    private fun utilityOpen() = ::utility.isInitialized && utility.active != null
 
     private fun functionMenuOpen() = ::toolsPanel.isInitialized && toolsPanel.isVisible &&
         toolGrid.page != ToolGrid.Page.FOLDER
@@ -2171,6 +2201,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         numpadCalcBar.visibility = View.GONE
         gridCandidateAdapter.submitList(currentCandidates)
         keyboardRowsContainer.visibility = View.GONE
+        utility.close()
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.VISIBLE
@@ -2189,6 +2220,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         numpadCalcBar.visibility = View.GONE
         refreshClipboardUi()
         keyboardRowsContainer.visibility = View.GONE
+        utility.close()
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
@@ -2262,6 +2294,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         ToolbarTool.NUMPAD -> keyboardRowsContainer.visibility == View.VISIBLE && currentPage == KeyboardPage.NUMPAD
         ToolbarTool.EMOJI -> emojiPanel.visibility == View.VISIBLE
         ToolbarTool.CLIPBOARD -> clipboardPanel.visibility == View.VISIBLE
+        ToolbarTool.CURRENCY, ToolbarTool.PHRASES, ToolbarTool.SYMBOLS, ToolbarTool.DATE_TIME ->
+            utility.active == tool
         ToolbarTool.SETTINGS -> false
     }
 
@@ -2311,6 +2345,24 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                     clipboardTracker.captureCurrentClip()
                     if (clipboardPanel.visibility == View.VISIBLE) showKeyboardTray() else showClipboardTray()
                 }
+            }
+            ToolbarTool.CURRENCY, ToolbarTool.PHRASES, ToolbarTool.SYMBOLS, ToolbarTool.DATE_TIME -> {
+                if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
+                if (utility.active == tool) {
+                    showKeyboardTray()
+                    return
+                }
+                dismissPredictions()
+                // Leave any unfinished composing span in place without accepting a suggestion.
+                if (composingBuffer.isNotEmpty()) {
+                    currentInputConnection?.finishComposingText()
+                    clearComposing()
+                } else showKeyboardTray()
+                quickPunctBar.visibility = View.GONE
+                numpadCalcBar.visibility = View.GONE
+                keyboardRowsContainer.visibility = View.GONE
+                utility.open(tool)
+                if (!utilityOpen()) showKeyboardTray() else refreshTopBarState()
             }
             ToolbarTool.SETTINGS -> {
                 showKeyboardTray()
@@ -2618,6 +2670,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         dragGhostView.visibility = View.VISIBLE
 
         if (fromToolbar && (!toolsPanel.isVisible || functionMenuOpen())) {
+            utility.close()
             dismissPredictions()
             leaveHandwriting()
             quickPunctBar.visibility = View.GONE
@@ -2705,15 +2758,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             val gridLeft = gridLoc[0] - rootLoc[0]
             val gridTop = gridLoc[1] - rootLoc[1]
             val gridW = toolsFolderGrid.width.coerceAtLeast(1)
-            val gridH = toolsFolderGrid.height.coerceAtLeast(1)
-            val columnPosition = (localX - gridLeft) / (gridW / 3f)
-            val row = (((localY - gridTop) / (gridH / 2f)).toInt()).coerceIn(0, 1)
-            val slot = ToolbarLayoutHelper.folderInsertionIndex(row, columnPosition, folderToolViews.size)
-            dragDropTargetIndex = slot
-            val indicatorRow = minOf(row, slot / 3)
-            val edge = slot - indicatorRow * 3
-            val targetX = gridLeft + edge * (gridW / 3f) - indicatorW / 2f
-            val targetY = gridTop + indicatorRow * (gridH / 2f) + (gridH / 2f - indicatorH) / 2f
+            val gridH = (toolsFolderGrid.height - toolsFolderGrid.paddingBottom).coerceAtLeast(1)
+            val shape = ToolGridShape(folderToolViews.size)
+            val drop = shape.drop((localX - gridLeft) / gridW, (localY - gridTop) / gridH)
+            dragDropTargetIndex = drop.slot
+            val targetX = gridLeft + drop.edge * (gridW.toFloat() / shape.columns) - indicatorW / 2f
+            val targetY = gridTop + (drop.row + 0.5f) * gridH / shape.rows - indicatorH / 2f
             dragDropIndicator.x = targetX.coerceIn(0f, (root.width - indicatorW).coerceAtLeast(0).toFloat())
             dragDropIndicator.y = targetY.coerceAtLeast(0f)
             dragDropIndicator.visibility = View.VISIBLE

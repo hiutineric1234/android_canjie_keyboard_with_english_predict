@@ -8,7 +8,8 @@ class FunctionKeyTest {
     fun stableIdsFollowTheSettingsOrderAndRoundTrip() {
         val options = FunctionKey.options(offline = false)
         assertEquals(
-            listOf("all", "emoji", "clipboard", "handwriting", "voice", "numpad", "trad_simp", "settings", "language"),
+            listOf("all", "emoji", "clipboard", "handwriting", "voice", "numpad", "trad_simp", "settings", "language",
+                "currency", "phrases", "symbols", "date_time"),
             options.map { it.id },
         )
         for (key in options) assertEquals(key, FunctionKey.fromId(key.id))
@@ -32,7 +33,8 @@ class FunctionKeyTest {
     @Test
     fun offlineOptionsKeepLocalToolsAndDirectClipboardPasteInOrder() {
         assertEquals(
-            listOf("all", "emoji", "clipboard", "numpad", "trad_simp", "settings", "language"),
+            listOf("all", "emoji", "clipboard", "numpad", "trad_simp", "settings", "language",
+                "currency", "phrases", "symbols", "date_time"),
             FunctionKey.options(offline = true).map { it.id },
         )
     }

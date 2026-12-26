@@ -14,13 +14,14 @@ class ToolbarToolTest {
     }
 
     @Test
-    fun dropCanReachBothSidesOfLastTileAndClampsEmptySlots() {
-        assertEquals(5, ToolbarLayoutHelper.folderInsertionIndex(1, 2.2f, 6))
-        assertEquals(6, ToolbarLayoutHelper.folderInsertionIndex(1, 2.8f, 6))
-        assertEquals(2, ToolbarLayoutHelper.folderInsertionIndex(1, 2.8f, 2))
-        assertEquals(0, ToolbarLayoutHelper.folderInsertionIndex(0, -0.3f, 6))
+    fun upgradingPreservesPinOrderAndAddsUtilitiesExactlyOnce() {
+        val pinned = "emoji,clipboard,trad_simp"
+        val folder = "settings,handwriting,numpad"
+        val updated = ToolbarLayoutHelper.parse(pinned, folder)
+        assertEquals(pinned, ToolbarLayoutHelper.serialize(updated.pinned))
+        assertEquals(folder + ",currency,phrases,symbols,date_time", ToolbarLayoutHelper.serialize(updated.folder))
+        assertEquals(updated, ToolbarLayoutHelper.parse(pinned, ToolbarLayoutHelper.serialize(updated.folder)))
     }
-
 
     @Test
     fun defaultLayoutPutsAllToolsInFolder() {
@@ -46,7 +47,8 @@ class ToolbarToolTest {
             ),
             parsed.pinned,
         )
-        assertEquals(listOf(ToolbarTool.SETTINGS), parsed.folder)
+        assertEquals(listOf(ToolbarTool.SETTINGS, ToolbarTool.CURRENCY, ToolbarTool.PHRASES,
+            ToolbarTool.SYMBOLS, ToolbarTool.DATE_TIME), parsed.folder)
 
         val roundTrip = ToolbarLayoutHelper.parse(
             ToolbarLayoutHelper.serialize(parsed.pinned),

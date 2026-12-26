@@ -37,7 +37,7 @@ class KeyboardSkin(context: Context, private val style: KeyboardStyle, roundedFo
     val suggestionText = if (style == KeyboardStyle.CLASSIC) context.getColor(R.color.accent_soft_text)
         else primary
     val onAccent: Int = if (style == KeyboardStyle.CLASSIC) {
-        context.getColor(R.color.chip_active_text)
+        context.getColor(R.color.accent_blue_text)
     } else if (ColorUtils.calculateLuminance(accent) > 0.45) {
         context.getColor(android.R.color.black)
     } else {

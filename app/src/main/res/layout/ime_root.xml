@@ -367,7 +367,7 @@
             android:orientation="vertical"
             android:paddingHorizontal="1dp" />
 
-        <!-- 2) Customizable Gboard-style Tools Folder Panel (Proportional 2x3 grid) -->
+        <!-- 2) Customizable toolbox and function key grid -->
         <LinearLayout
             android:id="@+id/toolsPanel"
             android:layout_width="match_parent"
@@ -416,6 +416,16 @@
                     android:text="長按拖曳到工具列或排序"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/toolsConfigure"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="10dp"
+                    android:gravity="center"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -426,6 +436,65 @@
                 android:layout_weight="1"
                 android:orientation="vertical"
                 android:paddingBottom="6dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/utilityPanel"
+            android:layout_width="match_parent"
+            android:layout_height="258dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="5dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="41dp"
+                android:gravity="center_vertical">
+                <ImageButton
+                    android:id="@+id/utilityBack"
+                    android:layout_width="39dp"
+                    android:layout_height="match_parent"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/tools_back"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_back"
+                    app:tint="@color/text_primary" />
+                <TextView
+                    android:id="@+id/utilityTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/utilityNote"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical|end"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:paddingHorizontal="5dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/utilityAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="4dp"
+                    android:paddingHorizontal="10dp"
+                    android:gravity="center"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/utilityBody"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical" />
         </LinearLayout>
 
         <!-- 3) Google ML Kit Handwriting Panel -->

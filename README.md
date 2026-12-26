@@ -64,6 +64,21 @@ The conversion works locally on the text returned by Android’s speech provider
 - **Manage history**. Pin, unpin or delete individual items in the two-column panel. Tap **清除未釘選** to remove all unpinned text and pictures. History keeps up to 20 unpinned text clips, six unpinned pictures and six pinned pictures. On Android 8+ the timestamp of a deleted current text clip prevents the keyboard from immediately saving it again after a restart. Deleting an item here leaves the system clipboard unchanged.
 - **Paste a picture**. Copy one readable PNG, JPEG, WebP or GIF at a time (up to 8 MiB, 24 megapixels and 12,000 pixels per side). On recent Android versions, the picture shortcut opens **剪貼簿** without showing a preview on the typing bar. You can also open it from the tools menu. Tap the thumbnail to insert it into a compatible editor on Android 7.1+. If direct insertion is unsupported, tap the clipboard icon below the picture to copy it back to Android’s clipboard and try the app’s Paste command.
 
+## Toolbox (工具箱)
+
+Open the nine-dot menu above the keyboard. Hold and drag a tool to pin it to the toolbar or change its order. In **全部工具**, hold a tile to make it the Chinese layout’s shortcut. Hold the shortcut and choose **全部工具** to reset it. The four new tools also work without a network connection.
+
+- **匯率換算 ($)** opens with 1 USD in HKD. Tap either currency to select from USD, HKD, CNY, JPY, EUR, GBP, AUD, CAD, SGD, KRW, THB, NZD, TRY (₺), CHF, MYR and PHP. The exchange arrows reverse the pair. Type an amount on the pad. **插入** includes the currency symbol and **只插數字** inserts only the converted number. Closing the tool discards the amount. The pad does not read amounts from the editor or clipboard.
+- **常用短語** offers 16 Cantonese replies. In an ordinary text field, **我的短語** opens saved text shortcuts from **個人建議**. Email addresses are excluded. The keyboard requests screenshot protection while showing personal phrases.
+- **常用符號** has 56 symbols. Hold a symbol in an ordinary text field to pin or unpin it. Up to 12 pins appear first. You can insert several symbols without leaving the panel.
+- **日期時間** provides 10 date and time formats. Each tap uses the device’s current time and time zone, even if the panel was already open.
+
+### Exchange rates
+
+The [European Central Bank publishes daily reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) for information. Bank and card prices may differ. Check the date displayed above the pad. The packaged rates are dated **24 December 2026**. Cross rates use the euro as the common base and round once for the destination currency.
+
+In Standard and Online, tap **更新** from an ordinary text field to request the [public ECB daily rate file](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) over HTTPS. The request is identical for every conversion and includes no amount, chosen pair or editor contents. As with any direct connection the server receives the client IP address. There are no automatic requests. The keyboard caches a complete validated rate table and keeps the previous table if refresh fails. Offline builds use local rates without a refresh button.
+
 ## Features
 - **Keyboard appearance**. Under **鍵盤外觀**, choose 跟隨系統 (default), 淺色 or 深色. Under **按鍵風格**, preview Classic (經典), Jade (翡翠圓角), Sakura (櫻花描邊) or Amber (琥珀極簡). The settings screen follows the system theme.
   - **鍵盤字體** defaults to [Huninn (粉圓)](app/src/main/res/font/huninn.ttf). Select 系統字體 to use the system font. The sample text and key previews update immediately. All builds include Huninn and its [SIL Open Font License 1.1](app/src/main/assets/huninn_ofl.txt).

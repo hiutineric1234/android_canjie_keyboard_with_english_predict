@@ -92,4 +92,11 @@
     <string name="settings_learning_confirm">清除所有選字次數並恢復預設排序？個人建議和剪貼簿會保留。</string>
     <string name="settings_learning_cleared">已清除選字記錄</string>
     <string name="settings_learning_failed">未能清除選字記錄，請重試</string>
+    <string name="tools_back">返回</string>
+    <string name="tools_rates_date">ECB %1$s · 僅供參考</string>
+    <string name="tools_rates_failed">未能更新，保留 %1$s 的歐洲央行參考匯率</string>
+    <string name="tools_rates_ok">已取得歐洲央行 %1$s 的參考匯率</string>
+    <string name="tools_currency_selector">%1$s ▾</string>
+    <string name="tools_currency_insert">插入 %1$s</string>
+    <string name="tools_empty_phrases">尚未儲存常用語\n請到「個人建議」新增文字捷徑</string>
 </resources>

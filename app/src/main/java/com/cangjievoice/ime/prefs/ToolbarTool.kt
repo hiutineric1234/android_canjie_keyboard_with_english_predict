@@ -10,7 +10,11 @@ enum class ToolbarTool(
     NUMPAD("numpad", "數字計算", "數字與計算機"),
     EMOJI("emoji", "表情符號", "常用表情"),
     CLIPBOARD("clipboard", "剪貼簿", "剪貼簿歷史"),
-    SETTINGS("settings", "鍵盤設定", "前往設定頁");
+    SETTINGS("settings", "鍵盤設定", "前往設定頁"),
+    CURRENCY("currency", "匯率換算", "換算並插入金額"),
+    PHRASES("phrases", "常用短語", "快速回覆及個人短語"),
+    SYMBOLS("symbols", "常用符號", "長按收藏符號"),
+    DATE_TIME("date_time", "日期時間", "插入日期或時間");
 
     companion object {
         const val MAX_PINNED = 5
@@ -28,12 +32,6 @@ data class ToolbarLayout(
 }
 
 object ToolbarLayoutHelper {
-    // Round to the nearer edge so the right half of the last tile allows appending.
-    fun folderInsertionIndex(row: Int, columnPosition: Float, count: Int): Int {
-        val edge = (columnPosition + 0.5f).toInt().coerceIn(0, 3)
-        return (row * 3 + edge).coerceIn(0, count)
-    }
-
     fun defaultLayout(): ToolbarLayout = ToolbarLayout(
         pinned = emptyList(),
         folder = ToolbarTool.entries.toList(),

@@ -118,6 +118,11 @@ class KeyboardPrefs(context: Context) {
         get() = KeyboardHeight.fromId(prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeight.TALL.id))
         set(value) = prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.id).apply()
 
+    // Explicit symbol pins only. Never collect symbols automatically from typing.
+    internal var favouriteSymbols: String?
+        get() = prefs.getString("favourite_symbols", null)
+        set(value) = prefs.edit().putString("favourite_symbols", value).apply()
+
     var functionKey: FunctionKey
         get() = FunctionKey.fromId(prefs.getString(KEY_FUNCTION_KEY, null))
         set(value) = prefs.edit().putString(KEY_FUNCTION_KEY, value.id).apply()

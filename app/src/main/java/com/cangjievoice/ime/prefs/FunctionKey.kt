@@ -13,7 +13,11 @@ enum class FunctionKey(
     NUMPAD(ToolbarTool.NUMPAD),
     TRAD_SIMP(ToolbarTool.TRAD_SIMP),
     SETTINGS(ToolbarTool.SETTINGS),
-    LANGUAGE("language", "中/英切換");
+    LANGUAGE("language", "中/英切換"),
+    CURRENCY(ToolbarTool.CURRENCY),
+    PHRASES(ToolbarTool.PHRASES),
+    SYMBOLS(ToolbarTool.SYMBOLS),
+    DATE_TIME(ToolbarTool.DATE_TIME);
 
     constructor(tool: ToolbarTool) : this(tool.id, tool.label, tool)
 
