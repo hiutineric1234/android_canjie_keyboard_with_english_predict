@@ -14,7 +14,8 @@ internal class EmojiAdapter(
     private val select: (String) -> Unit,
     private val openTones: (String) -> Unit,
 ) : RecyclerView.Adapter<EmojiAdapter.VH>() {
-    var catalog: EmojiData? = null
+    var assets: EmojiAssets? = null
+    val catalog get() = assets?.catalog
     var inTonePicker = false
     private var items = emptyList<String>()
     val largeTones get() = inTonePicker && items.size == 6
@@ -38,16 +39,15 @@ internal class EmojiAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) = with(holder.binding) {
         val emoji = items[position]
         val label = catalog?.label(emoji) ?: emoji
-        // Keep new emoji selectable on devices that lack the corresponding font glyph.
-        val supported = tvEmojiItem.paint.hasGlyph(emoji)
+        // Always probe the original system typeface, even if this holder previously
+        // displayed a Noto glyph. Only the preview changes, never the committed emoji.
+        val loaded = assets
+        val fallback = if (holder.systemPaint.hasGlyph(emoji)) null else loaded?.previews?.fallbackFor(emoji)
         val height = if (largeTones) 78 else 44
         root.layoutParams.height = (height * root.resources.displayMetrics.density).toInt()
-        tvEmojiItem.textSize = when {
-            !supported -> 10f
-            largeTones -> 32f
-            else -> 25f
-        }
-        tvEmojiItem.text = if (supported) emoji else label
+        tvEmojiItem.typeface = if (fallback == null) holder.systemPaint.typeface else loaded?.previewFont
+        tvEmojiItem.textSize = if (largeTones) 32f else 25f
+        tvEmojiItem.text = fallback ?: emoji
         val tones = !inTonePicker && !catalog?.variants(emoji).isNullOrEmpty()
         toneHint.isVisible = tones
         root.contentDescription = if (tones) root.context.getString(R.string.emoji_tone_hint, label) else label
@@ -56,5 +56,7 @@ internal class EmojiAdapter(
         root.isLongClickable = tones
     }
 
-    class VH(val binding: ItemEmojiBinding) : RecyclerView.ViewHolder(binding.root)
+    class VH(val binding: ItemEmojiBinding) : RecyclerView.ViewHolder(binding.root) {
+        val systemPaint = android.graphics.Paint(binding.tvEmojiItem.paint)
+    }
 }

@@ -135,7 +135,7 @@ def main():
         "Offline catalogue generated with tools/generate_emoji.py.\n"
         "Emoji sequences and order follow emoji-test.txt. Skin tones are grouped by base.\n"
         "Names and keywords use CLDR en, zh_Hant and zh, plus flag codes and aliases.\n"
-        "The keyboard uses system fonts. No vendor artwork is included.\n\n"
+        "The picker uses the system font first. See NOTO.txt and OFL.txt for the bundled fallback font.\n\n"
         f"Data licence and copyright notice in LICENSE.txt from {LICENSE}\n\n"
         + "\n".join(SOURCES) + "\n"
     )

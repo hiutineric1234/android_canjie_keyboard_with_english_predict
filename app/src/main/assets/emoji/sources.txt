@@ -2,7 +2,7 @@ Unicode Emoji 18.0 and Unicode CLDR 49
 Offline catalogue generated with tools/generate_emoji.py.
 Emoji sequences and order follow emoji-test.txt. Skin tones are grouped by base.
 Names and keywords use CLDR en, zh_Hant and zh, plus flag codes and aliases.
-The keyboard uses system fonts. No vendor artwork is included.
+The picker uses the system font first. See NOTO.txt and OFL.txt for the bundled fallback font.
 
 Data licence and copyright notice in LICENSE.txt from https://www.unicode.org/license.txt
 

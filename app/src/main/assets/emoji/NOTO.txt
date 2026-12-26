@@ -1,0 +1,9 @@
+Noto Color Emoji, version 2.057
+Copyright 2022 Google Inc.
+SIL Open Font License 1.1 (see OFL.txt)
+
+Unmodified NotoColorEmoji-emojicompat.ttf from Google Fonts
+https://github.com/googlefonts/noto-emoji/tree/3f09871afd5de7289104b2feb6192f5c196af32a/2D/fonts
+
+The preview table in fallback.tsv was generated from the font metadata with
+tools/generate_emoji_fallback.py. Its private glyph IDs are for display only.

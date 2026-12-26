@@ -25,6 +25,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.emoji.EmojiAssets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.cangjievoice.ime.clipboard.ClipboardExpiry
 import com.cangjievoice.ime.databinding.ActivityMainBinding
 import com.cangjievoice.ime.engine.InputMode
@@ -54,6 +60,13 @@ class MainActivity : AppCompatActivity() {
             refreshStatusChecklist()
         }
 
+    private val testScope = MainScope()
+
+    override fun onDestroy() {
+        testScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -70,6 +83,11 @@ class MainActivity : AppCompatActivity() {
         }
         setupButtons()
         setupSettings()
+        testScope.launch {
+            val emoji = withContext(Dispatchers.IO) { EmojiAssets.load(assets) }
+            val input = binding.etTestInput
+            input.filters = input.filters + TestEmojiFilter(emoji, input.paint)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

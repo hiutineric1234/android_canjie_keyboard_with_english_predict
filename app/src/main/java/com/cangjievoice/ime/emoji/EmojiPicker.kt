@@ -27,7 +27,7 @@ internal class EmojiPicker(
     private val skin: KeyboardSkin,
     private val prefs: KeyboardPrefs,
     private val scope: CoroutineScope,
-    private val catalog: Deferred<EmojiData>,
+    private val catalog: Deferred<EmojiAssets>,
     private val lookup: suspend (String, InputMode) -> List<String>,
     private val feedback: () -> Unit,
     private val backToKeys: () -> Unit,
@@ -114,7 +114,7 @@ internal class EmojiPicker(
         if (adapter.catalog != null) return
         openJob = scope.launch {
             try {
-                adapter.catalog = catalog.await()
+                adapter.assets = catalog.await()
                 render()
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel

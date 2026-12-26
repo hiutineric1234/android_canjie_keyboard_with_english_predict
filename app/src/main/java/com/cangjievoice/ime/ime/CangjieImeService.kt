@@ -54,7 +54,7 @@ import com.cangjievoice.ime.clipboard.ClipboardItem
 import com.cangjievoice.ime.clipboard.ClipboardPolicy
 import com.cangjievoice.ime.clipboard.ClipboardTracker
 import com.cangjievoice.ime.emoji.EmojiPicker
-import com.cangjievoice.ime.emoji.EmojiData
+import com.cangjievoice.ime.emoji.EmojiAssets
 import com.cangjievoice.ime.engine.AndroidSqliteDataSource
 import com.cangjievoice.ime.engine.CangjieRadicals
 import com.cangjievoice.ime.engine.Candidate
@@ -180,7 +180,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var emojiPicker: EmojiPicker? = null
     private val emojiCatalog by lazy {
         serviceScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
-            assets.open("emoji/catalog.tsv").bufferedReader().use { EmojiData.read(it) }
+            EmojiAssets.load(assets)
         }
     }
 
