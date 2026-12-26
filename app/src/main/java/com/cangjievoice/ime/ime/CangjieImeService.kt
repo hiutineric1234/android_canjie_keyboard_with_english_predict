@@ -72,6 +72,7 @@ import com.cangjievoice.ime.prefs.EnabledModesHelper
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import com.cangjievoice.ime.prefs.KeyboardStyle
 import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
+import com.cangjievoice.ime.prefs.FunctionKey
 import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
 import kotlin.math.hypot
@@ -100,6 +101,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var dataSource: AndroidSqliteDataSource
     private lateinit var engine: ImeEngine
     private lateinit var clipboardTracker: ClipboardTracker
+    private var stopObservingFunctionKey: (() -> Unit)? = null
     private var stopObservingClipboard: (() -> Unit)? = null
     private val pictures by lazy {
         PictureClipboardController(applicationContext, { allowClipboard }, ::refreshClipboardUi)
@@ -140,6 +142,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var btnToolsMenu: ImageButton
     private lateinit var topStripContainer: View
     private lateinit var toolbarMiddleContainer: LinearLayout
+    private lateinit var toolGrid: ToolGrid
     private lateinit var toolsFolderGrid: LinearLayout
     private lateinit var tvToolsHint: TextView
     private lateinit var dragDropIndicator: View
@@ -200,8 +203,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var hasSelection = false
     private var currentCalcMatch: CalcMatch? = null
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
-    private fun isDeviceLocked(): Boolean =
+    private fun isDeviceLocked(): Boolean = try {
         keyguard?.let { it.isDeviceLocked || it.isKeyguardLocked } ?: true
+    } catch (_: RuntimeException) {
+        true
+    }
 
     // Screen-off can precede the framework finishing the current input view.
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -221,12 +227,17 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private var cursorConnection: InputConnection? = null
     private val privateField get() = editor.privacy != InputPrivacy.NORMAL
     private val passwordField get() = editor.privacy == InputPrivacy.PASSWORD
-    private val allowTools get() = editorActive && !privateField && !offlineBuild
-    private val allowClipboard get() = editorActive && !privateField && !offlineBuild && prefs.clipboardEnabled
+    private val toolAccess get() = ToolAccess(editorActive, editor.deviceLocked, editor.privacy, offlineBuild)
+    private val allowTools get() = toolAccess.media
+    private val allowClipboard get() = toolAccess.history(prefs.clipboardEnabled)
+    private fun canUseClipboardNow() = allowClipboard && !isDeviceLocked()
     private var predictionJob: Job? = null
     private var predictionSeed: String? = null
     private var showingPredictions = false
-    private val autofill = InlineAutofillController(this, ::refreshTopBarState)
+    private var autofillField: AutofillField? = null
+    private val autofill = InlineAutofillController(this, ::refreshTopBarState) {
+        editorActive && !editor.deviceLocked && !isDeviceLocked()
+    }
     private val personal by lazy {
         PersonalCompletions(applicationContext, serviceScope, ::renderTypingStrip)
     }
@@ -250,13 +261,16 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         engine = ImeEngine(dataSource)
         handwritingRecognizer = HandwritingRecognizer()
 
-        clipboardTracker = ClipboardTracker(this, prefs) {
+        clipboardTracker = ClipboardTracker(this, prefs, ::canUseClipboardNow) {
             mainHandler.post {
                 refreshClipboardUi()
                 refreshQuickPasteChip()
             }
         }
 
+        stopObservingFunctionKey = prefs.observeFunctionKey {
+            if (editorActive && ::keyboardBuilder.isInitialized) keyboardBuilder.refreshFunctionKey()
+        }
         if (!offlineBuild) stopObservingClipboard = prefs.observeClipboardSettings {
             if (editorActive) {
                 if (allowClipboard) {
@@ -271,6 +285,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 refreshClipboardUi()
                 refreshQuickPasteChip()
                 refreshTopBarState()
+                keyboardBuilder.refreshFunctionKey()
+                if (toolsPanel.isVisible) rebuildToolsFolder(toolGrid.page)
             }
         }
 
@@ -290,7 +306,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 override fun onRmsChanged(rmsdB: Float) = Unit
 
                 override fun onPartialResult(text: String) {
-                    if (!isVoiceActive) return
+                    if (!voiceSessionAllowed()) return
                     consecutiveSilentTimeouts = 0
                     val output = maybeConvertVoiceText(text)
                     voicePartialText = output
@@ -300,7 +316,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
 
                 override fun onFinalResult(text: String, sessionEnded: Boolean) {
-                    if (!isVoiceActive) return
+                    if (!voiceSessionAllowed()) return
                     consecutiveSilentTimeouts = 0
                     voicePartialText = ""
                     val committed = formatVoiceCommit(maybeConvertVoiceText(text))
@@ -312,7 +328,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
 
                 override fun onSessionEnded() {
-                    if (!isVoiceActive) return
+                    if (!voiceSessionAllowed()) return
                     scheduleContinuousVoiceRestart(delayMs = 60L)
                 }
 
@@ -435,6 +451,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnToolsMenu = view.findViewById(R.id.btnToolsMenu)
         topStripContainer = view.findViewById(R.id.topStripContainer)
         toolbarMiddleContainer = view.findViewById(R.id.toolbarMiddleContainer)
+        toolGrid = ToolGrid(view, skin)
         toolsFolderGrid = view.findViewById(R.id.toolsFolderGrid)
         tvToolsHint = view.findViewById(R.id.tvToolsHint)
         dragDropIndicator = view.findViewById(R.id.dragDropIndicator)
@@ -469,10 +486,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             gridCandidateAdapter.submitList(emptyList())
             btnExpandCandidates.visibility = View.INVISIBLE
         }
-        canvas.onInkReady = { ink ->
+        canvas.onInkReady = onInkReady@{ ink ->
             val revision = canvas.revision
-            fun currentInk() = canvas === handwritingCanvas && isHandwritingActive &&
+            fun currentInk() = allowTools && !isDeviceLocked() && canvas === handwritingCanvas && isHandwritingActive &&
                 revision == canvas.revision && canvas.hasStrokes()
+            if (!currentInk()) return@onInkReady
             handwritingRecognizer.recognize(ink) { texts ->
                 if (!currentInk()) return@recognize
                 val simplified = prefs.simplifiedOutputEnabled
@@ -494,7 +512,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                         val formatted = withContext(Dispatchers.IO) {
                             engine.reverseLookupFormatted(mapped.first().text, useCj5)
                         }
-                        if (!currentInk()) return@launch
+                        if (!currentInk() || isLookupOnlyMode) return@launch
                         if (formatted.isNotEmpty()) {
                             tvLookupInput.text = formatted
                             tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
@@ -524,7 +542,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         gridCandidateAdapter = CandidateAdapter(skin, isGridMode = true) {
             commitCandidate(it)
-            showKeyboardTray()
+            closeCandidateGrid()
         }
         view.findViewById<RecyclerView>(R.id.rvCandidateGrid).apply {
             layoutManager = GridLayoutManager(this@CangjieImeService, 5)
@@ -535,19 +553,19 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardAdapter = ClipboardAdapter(
             skin = skin,
             onPastePicture = { item ->
-                if (allowClipboard) {
+                if (canUseClipboardNow()) {
                     if (composingBuffer.isNotEmpty() && pictures.canPaste(item, currentEditorInfo)) {
                         commitRawComposing()
                     }
                     if (pictures.paste(item, currentEditorInfo, currentInputConnection)) showKeyboardTray()
                 }
             },
-            onCopyPicture = { pictures.copy(it) },
-            onPinPicture = { pictures.pin(it) },
-            onDeletePicture = { pictures.delete(it) },
+            onCopyPicture = { if (canUseClipboardNow()) pictures.copy(it) },
+            onPinPicture = { if (canUseClipboardNow()) pictures.pin(it) },
+            onDeletePicture = { if (canUseClipboardNow()) pictures.delete(it) },
             onPaste = { pasteClipboardItem(it) },
-            onTogglePin = { clipboardTracker.togglePin(it.id) },
-            onDelete = { clipboardTracker.delete(it.id) },
+            onTogglePin = { if (canUseClipboardNow()) clipboardTracker.togglePin(it.id) },
+            onDelete = { if (canUseClipboardNow()) clipboardTracker.delete(it.id) },
         )
         view.findViewById<RecyclerView>(R.id.rvClipboard).apply {
             layoutManager = GridLayoutManager(this@CangjieImeService, 2)
@@ -558,7 +576,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun setupToolbarClicks(view: View) {
         btnToolsMenu.setOnClickListener {
-            if (!editorActive || editor.deviceLocked) return@setOnClickListener
+            if (!editorActive || editor.deviceLocked || isDeviceLocked()) return@setOnClickListener
             onKeyPressFeedback()
             if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
             if (toolsPanel.visibility == View.VISIBLE) {
@@ -577,6 +595,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onKeyPressFeedback()
             toggleLookupOnlyMode()
         }
+
+        // The scroll container consumes taps on the hint, including its empty right edge.
+        tvLookupInput.setOnClickListener { lookupBoxContainer.performClick() }
 
         btnLookupClear.setOnClickListener {
             onKeyPressFeedback()
@@ -605,43 +626,18 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             rebuildKeyboard()
         }
 
-        view.findViewById<TextView>(R.id.btnHwComma).setOnClickListener {
-            onKeyPressFeedback()
-            commitTopHandwritingIfAny()
-            currentInputConnection?.commitText("，", 1)
-        }
-
-        view.findViewById<TextView>(R.id.btnHwPeriod).setOnClickListener {
-            onKeyPressFeedback()
-            commitTopHandwritingIfAny()
-            currentInputConnection?.commitText("。", 1)
-        }
-
-        view.findViewById<TextView>(R.id.btnHwSpace).setOnClickListener {
-            onKeyPressFeedback()
-            if (!commitTopHandwritingIfAny()) {
-                currentInputConnection?.commitText(" ", 1)
-            }
-        }
-
-        view.findViewById<ImageButton>(R.id.btnHwBackspace).setOnClickListener {
-            onKeyPressFeedback()
-            if (handwritingCanvas.hasStrokes()) {
-                clearHandwritingStroke()
-            } else {
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            }
-        }
-
-        view.findViewById<ImageButton>(R.id.btnHwEnter).setOnClickListener {
-            onKeyPressFeedback()
-            if (!commitTopHandwritingIfAny()) {
-                onEnter()
-            }
+        for ((id, key) in listOf(
+            R.id.btnHwComma to HandwritingKey.COMMA,
+            R.id.btnHwPeriod to HandwritingKey.PERIOD,
+            R.id.btnHwSpace to HandwritingKey.SPACE,
+            R.id.btnHwBackspace to HandwritingKey.BACKSPACE,
+            R.id.btnHwEnter to HandwritingKey.ENTER,
+        )) {
+            view.findViewById<View>(id).setOnClickListener { onHandwritingKey(key) }
         }
 
         btnQuickPasteChip.setOnClickListener {
-            if (!allowClipboard) return@setOnClickListener
+            if (!canUseClipboardNow()) return@setOnClickListener
             val imageTime = btnQuickPasteChip.tag as? Long
             if (imageTime != null) {
                 if (imageTime == freshImageTime()) {
@@ -684,6 +680,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         btnVoiceLangChip.setOnClickListener {
+            if (!voiceSessionAllowed()) return@setOnClickListener
+            voiceController.cancel()
             onKeyPressFeedback()
             activeVoiceLang = when (activeVoiceLang) {
                 VoiceLanguage.CANTONESE_HK -> VoiceLanguage.MANDARIN_TW
@@ -696,6 +694,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             tvVoiceStatus.text = listeningPrompt()
             consecutiveSilentTimeouts = 0
             cancelScheduledVoiceRestart()
+            startMicPulse()
             startVoiceRecognitionSession()
         }
 
@@ -704,7 +703,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             if (showingPredictions || (personal.candidates.isNotEmpty() && composingBuffer.isEmpty())) {
                 dismissPredictions()
             } else if (candidateGridOverlay.visibility == View.VISIBLE) {
-                showKeyboardTray()
+                closeCandidateGrid()
             } else {
                 showCandidateGridTray()
             }
@@ -712,7 +711,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
         view.findViewById<ImageButton>(R.id.btnCloseCandidateGrid).setOnClickListener {
             onKeyPressFeedback()
-            showKeyboardTray()
+            closeCandidateGrid()
         }
 
         view.findViewById<ImageButton>(R.id.btnClipboardBack).setOnClickListener {
@@ -721,6 +720,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
 
         view.findViewById<TextView>(R.id.btnClearUnpinned).setOnClickListener {
+            if (!canUseClipboardNow()) return@setOnClickListener
             onKeyPressFeedback()
             clipboardTracker.clearUnpinned()
             pictures.clearUnpinned()
@@ -764,16 +764,25 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun updateEditorPolicy(attribute: EditorInfo?, restarting: Boolean) {
         val nextEditor = EditorPolicy(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0, isDeviceLocked())
+        val field = attribute?.let { AutofillField(it.packageName, it.fieldId, it.fieldName, it.inputType) }
         // Some editors restart input without a matching finish callback.
         val keepAutofill = restarting && editorActive && !nextEditor.deviceLocked &&
-            editor.deviceLocked == nextEditor.deviceLocked && editor.privacy == nextEditor.privacy
+            !editor.deviceLocked && editor.privacy == nextEditor.privacy && field?.sameFieldAs(autofillField) == true
+        autofillField = field
         editor = nextEditor
-        if (editorActive) finishEditorSession(keepAutofill)
-        if (privateField || offlineBuild) {
-            window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        if (editorActive) finishEditorSession(keepAutofill) else autofill.clear()
+        updateWindowProtection()
+    }
+
+    private fun updateWindowProtection() {
+        val target = window?.window ?: return
+        val secure = !editorActive || privateField || offlineBuild || autofill.visible ||
+            personal.candidates.isNotEmpty() ||
+            (::clipboardPanel.isInitialized && clipboardPanel.isVisible) ||
+            (::btnQuickPasteChip.isInitialized && btnQuickPasteChip.isVisible && idleStrip.isVisible)
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        if (secure == (target.attributes.flags and flag != 0)) return
+        if (secure) target.addFlags(flag) else target.clearFlags(flag)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -848,6 +857,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private fun finishEditorSession(keepAutofill: Boolean = false) {
         cursorConnection = null
         editorActive = false
+        updateWindowProtection()
         currentEditorInfo = null
         personal.stop()
         cancelToolDrag()
@@ -877,6 +887,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onDestroy() {
+        stopObservingFunctionKey?.invoke()
         stopObservingClipboard?.invoke()
         unregisterReceiver(screenOffReceiver)
         editorActive = false
@@ -917,7 +928,42 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         rebuildKeyboard()
     }
 
-    override fun onSwitchModeQuick() {
+    private fun faceFor(key: FunctionKey) =
+        FunctionKeyFace.of(key, allowClipboard, prefs.simplifiedOutputEnabled)
+
+    override fun functionKeyFace() = faceFor(toolAccess.shortcut(prefs.functionKey))
+
+    override fun onFunctionKey(face: FunctionKeyFace, customize: Boolean) {
+        if (!currentMode.isChinese || !keyboardRowsContainer.isShown || isToolDragging ||
+            !toolAccess.available || isDeviceLocked() || face != functionKeyFace()
+        ) return
+        onKeyPressFeedback()
+        if (isVoiceActive && (customize || face.key != FunctionKey.VOICE)) {
+            stopVoiceTyping(keepStatusBriefly = false)
+        }
+        when {
+            customize -> showToolsTray(ToolGrid.Page.ASSIGN)
+            face.key == FunctionKey.ALL -> showToolsTray(ToolGrid.Page.ALL)
+            else -> runFunction(face)
+        }
+    }
+
+    private fun runFunction(face: FunctionKeyFace) {
+        val key = face.key
+        if (!toolAccess.allows(key) || isDeviceLocked() || face != faceFor(key)) return
+        if (key == FunctionKey.ALL) {
+            showToolsTray(ToolGrid.Page.ASSIGN)
+            return
+        }
+        if (toolsPanel.isVisible) showKeyboardTray()
+        when (key) {
+            FunctionKey.VOICE -> toggleVoiceTyping()
+            FunctionKey.LANGUAGE -> switchModeQuick()
+            else -> key.tool?.let(::executeToolbarTool)
+        }
+    }
+
+    private fun switchModeQuick() {
         val enabled = prefs.enabledModes
         val next = when {
             currentMode.isChinese && InputMode.ENGLISH in enabled -> InputMode.ENGLISH
@@ -996,11 +1042,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         dismissPredictions()
         quickPunctBar.visibility = View.GONE
         if (isVoiceActive) {
-            if (voicePartialText.isNotEmpty()) {
-                clearVoiceComposing()
-                return
-            }
+            val hadPreview = voicePartialText.isNotEmpty()
             stopVoiceTyping(keepStatusBriefly = false)
+            if (hadPreview) return
         }
 
         personal.typed()
@@ -1333,7 +1377,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun commitCandidate(candidate: Candidate) {
-        if (!editorActive || passwordField) return
+        if (!editorActive || passwordField || isDeviceLocked()) return
+        if (isHandwritingActive && (!allowTools || !handwritingCanvas.hasStrokes() ||
+                currentCandidates.none { it === candidate })) return
         onKeyPressFeedback()
         if (candidate.type == CandidateType.PERSONAL) {
             val accepted = editor.allowPersonal && !hasSelection && personal.accept(currentInputConnection, candidate)
@@ -1357,7 +1403,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         dismissPredictions()
         val committed = currentInputConnection?.commitText(text, 1) == true
         if (isHandwritingActive) {
-            clearHandwritingStroke()
+            if (committed) clearHandwritingStroke()
             return
         }
         clearComposing()
@@ -1464,22 +1510,51 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshTopBarState()
     }
 
-    private fun commitTopHandwritingIfAny(): Boolean {
+    private fun onHandwritingKey(key: HandwritingKey) {
+        if (!allowTools || !isHandwritingActive || isDeviceLocked()) return
+        onKeyPressFeedback()
         val top = currentCandidates.firstOrNull()
-        if (handwritingCanvas.hasStrokes() && top != null) {
-            if (isLookupOnlyMode) {
-                appendToLookupBuffer(top.text)
-            } else {
-                currentInputConnection?.commitText(top.text, 1)
-            }
-            clearHandwritingStroke()
-            return true
+        val action = handwritingAction(key, isLookupOnlyMode, handwritingCanvas.hasStrokes(), top != null)
+        val suffix = when (key) {
+            HandwritingKey.COMMA -> "，"
+            HandwritingKey.PERIOD -> "。"
+            HandwritingKey.SPACE -> " "
+            else -> ""
         }
-        return false
+        when (action) {
+            HandwritingAction.IGNORE -> return
+            HandwritingAction.CLEAR_INK -> clearHandwritingStroke()
+            HandwritingAction.DELETE_LOOKUP -> {
+                if (lookupBuffer.isNotEmpty()) {
+                    lookupBuffer.setLength(Character.offsetByCodePoints(lookupBuffer, lookupBuffer.length, -1))
+                    updateLookupBoxUi()
+                }
+            }
+            HandwritingAction.DELETE -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            HandwritingAction.CHOOSE -> top?.let(::commitCandidate)
+            HandwritingAction.CHOOSE_AND_PUNCTUATE -> {
+                if (top != null && currentInputConnection?.commitText(top.text + suffix, 1) == true) {
+                    clearHandwritingStroke()
+                }
+            }
+            HandwritingAction.INSERT -> if (key == HandwritingKey.ENTER) onEnter()
+                else currentInputConnection?.commitText(suffix, 1)
+        }
+    }
+
+    private fun leaveHandwriting() {
+        if (!isHandwritingActive) return
+        isHandwritingActive = false
+        isLookupOnlyMode = false
+        lookupBuffer.setLength(0)
+        tvLookupInput.text = ""
+        clearHandwritingStroke()
     }
 
     private fun toggleLookupOnlyMode() {
+        if (!isHandwritingActive || !allowTools || isDeviceLocked()) return
         isLookupOnlyMode = !isLookupOnlyMode
+        if (!isLookupOnlyMode) lookupBuffer.setLength(0)
         if (!privateField && isLookupOnlyMode && lookupBuffer.isEmpty()) {
             val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString().orEmpty()
             val tailCjk = before.filter { it.code in 0x3400..0x9FFF }
@@ -1512,7 +1587,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 val formatted = withContext(Dispatchers.IO) {
                     engine.reverseLookupFormatted(query, useCj5)
                 }
-                if (lookupBuffer.toString() != query) return@launch
+                if (!allowTools || !isHandwritingActive || !isLookupOnlyMode || lookupBuffer.toString() != query) return@launch
                 tvLookupInput.text = formatted.ifEmpty { query }
                 tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
             }
@@ -1539,21 +1614,26 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun prepareHandwritingModel() {
-        if (!allowTools) return
+        val canvas = handwritingCanvas
+        fun currentPanel() = isHandwritingActive && canvas === handwritingCanvas && allowTools && !isDeviceLocked()
+        if (!currentPanel()) return
         btnHandwritingRetry.visibility = View.GONE
         handwritingRecognizer.ensureModelReady(
             onStatus = { msg ->
-                if (::tvLookupInput.isInitialized) {
+                if (currentPanel()) {
                     tvLookupInput.text = msg
                     tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 }
             },
             onReady = {
-                btnHandwritingRetry.visibility = View.GONE
-                updateLookupBoxUi()
+                if (currentPanel()) {
+                    btnHandwritingRetry.visibility = View.GONE
+                    updateLookupBoxUi()
+                    canvas.retryPendingInk()
+                }
             },
             onError = { err ->
-                if (::tvLookupInput.isInitialized) {
+                if (currentPanel()) {
                     tvLookupInput.text = err
                     tvLookupInput.setTextColor(ContextCompat.getColor(keyboardContext, R.color.status_warn))
                     btnHandwritingRetry.visibility = View.VISIBLE
@@ -1601,8 +1681,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     // --- Inline Gboard-style voice typing (zero popup, zero overlay, zero IME switching) ---
 
     private fun toggleVoiceTyping() {
-        if (!allowTools) return
-        if (emojiPanelOpen()) showKeyboardTray()
+        if (!allowTools || isDeviceLocked()) return
+        if (!keyboardRowsContainer.isVisible) showKeyboardTray()
         dismissPredictions()
         if (isVoiceActive) {
             stopVoiceTyping(keepStatusBriefly = false)
@@ -1698,7 +1778,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private fun voiceSessionAllowed(): Boolean {
+        if (!isVoiceActive) return false
+        if (allowTools && !isDeviceLocked()) return true
+        endVisibleSession()
+        return false
+    }
+
     private fun startVoiceRecognitionSession() {
+        if (!voiceSessionAllowed()) return
         voiceController.start(
             activeVoiceLang.tag,
             VoiceConfig.allowedSwitchLanguages(activeVoiceLang.tag, prefs.defaultChineseVoice.tag),
@@ -1751,7 +1839,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     // --- Clipboard ---
 
     private fun pasteMaskedClip(timestamp: Long) {
-        if (!allowClipboard) return
+        if (!canUseClipboardNow()) return
         if (!clipboardTracker.canPasteMasked(timestamp)) {
             clipboardTracker.captureCurrentClip()
             refreshClipboardUi()
@@ -1766,7 +1854,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun pasteClipboardItem(item: ClipboardItem) {
-        if (!allowClipboard) return
+        if (!canUseClipboardNow()) return
         if (clipboardTracker.getItems().none { it.id == item.id && it.timestamp == item.timestamp }) {
             refreshClipboardUi()
             refreshQuickPasteChip()
@@ -1820,12 +1908,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     // --- Android 11+ Inline Autofill Suggestions (Bitwarden / Google Password Manager / OTP) ---
 
     @RequiresApi(Build.VERSION_CODES.R)
-    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest =
-        autofill.request(desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? =
+        if (isDeviceLocked()) null else autofill.request(desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
 
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean =
-        editorActive && !editor.deviceLocked && autofill.show(response, desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
+        editorActive && !editor.deviceLocked && !isDeviceLocked() &&
+            autofill.show(response, desiredNightMode == Configuration.UI_MODE_NIGHT_YES)
 
     private val expireChip = Runnable { refreshQuickPasteChip() }
     private var dismissedImageTime: Long? = null
@@ -1868,6 +1957,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             btnQuickPasteChip.text = ""
             btnQuickPasteChip.visibility = View.GONE
         }
+        updateWindowProtection()
         rebuildToolbar()
     }
 
@@ -1875,12 +1965,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun showKeyboardTray() {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
-        val wasHw = isHandwritingActive
-        isHandwritingActive = false
-        isLookupOnlyMode = false
-        if (wasHw) {
-            clearHandwritingStroke()
-        }
+        leaveHandwriting()
         keyboardRowsContainer.visibility = View.VISIBLE
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
@@ -1892,15 +1977,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshNumpadCalculator()
     }
 
-    private fun showToolsTray() {
+    private fun showToolsTray(page: ToolGrid.Page = ToolGrid.Page.FOLDER) {
+        if (!toolAccess.available) return
         dismissPredictions()
         if (rootView == null || !::toolsPanel.isInitialized) return
-        isHandwritingActive = false
+        leaveHandwriting()
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
-        if (!isToolDragging) {
-            rebuildToolsFolder()
-        }
+        if (!isToolDragging) rebuildToolsFolder(page)
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.VISIBLE
         handwritingPanel.visibility = View.GONE
@@ -1911,7 +1995,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun showHandwritingTray() {
-        if (!allowTools) return
+        if (!allowTools || isDeviceLocked()) return
         dismissPredictions()
         if (rootView == null || !::handwritingPanel.isInitialized) return
         if (composingBuffer.isNotEmpty()) commitRawComposing()
@@ -1931,12 +2015,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun showEmojiTray() {
-        if (!editorActive || editor.deviceLocked || passwordField) return
+        if (!toolAccess.available || isDeviceLocked()) return
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         dismissPredictions()
         if (rootView == null || !::emojiPanel.isInitialized) return
         if (composingBuffer.isNotEmpty()) commitRawComposing()
-        isHandwritingActive = false
+        leaveHandwriting()
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
         keyboardRowsContainer.visibility = View.GONE
@@ -1960,9 +2044,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         },
         feedback = ::onKeyPressFeedback,
         backToKeys = ::showKeyboardTray,
-        deleteInEditor = { if (editorActive && !passwordField) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
+        deleteInEditor = { if (toolAccess.available && !isDeviceLocked()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
         commit = { emoji ->
-            val ok = editorActive && !passwordField && !editor.deviceLocked &&
+            val ok = toolAccess.available && !isDeviceLocked() &&
                 currentInputConnection?.commitText(emoji, 1) == true
             if (ok && allowTools) prefs.recordEmoji(emoji)
             ok
@@ -1970,7 +2054,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     )
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && emojiPanelOpen()) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && (emojiPanelOpen() || functionMenuOpen())) {
             if (event.repeatCount == 0) event.startTracking()
             return true
         }
@@ -1978,13 +2062,30 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled &&
-            emojiPanelOpen() && emojiPicker?.back() == true
-        ) return true
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled) {
+            if (emojiPanelOpen() && emojiPicker?.back() == true) return true
+            if (functionMenuOpen()) {
+                showKeyboardTray()
+                return true
+            }
+        }
         return super.onKeyUp(keyCode, event)
     }
 
+    private fun functionMenuOpen() = ::toolsPanel.isInitialized && toolsPanel.isVisible &&
+        toolGrid.page != ToolGrid.Page.FOLDER
+
     private fun emojiPanelOpen() = ::emojiPanel.isInitialized && emojiPanel.isVisible
+
+    private fun closeCandidateGrid() {
+        if (isHandwritingActive && allowTools && !isDeviceLocked()) {
+            candidateGridOverlay.visibility = View.GONE
+            handwritingPanel.visibility = View.VISIBLE
+            refreshTopBarState()
+        } else {
+            showKeyboardTray()
+        }
+    }
 
     private fun showCandidateGridTray() {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
@@ -2001,10 +2102,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun showClipboardTray() {
-        if (!allowClipboard) return
+        if (!canUseClipboardNow()) return
         dismissPredictions()
         if (rootView == null || !::clipboardPanel.isInitialized) return
-        isHandwritingActive = false
+        leaveHandwriting()
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
         refreshClipboardUi()
@@ -2074,13 +2175,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    private fun visibleTools(list: List<ToolbarTool>): List<ToolbarTool> = list.filter { tool ->
-        when (tool) {
-            ToolbarTool.HANDWRITING -> allowTools
-            ToolbarTool.EMOJI, ToolbarTool.SETTINGS, ToolbarTool.TRAD_SIMP -> !passwordField
-            ToolbarTool.NUMPAD, ToolbarTool.CLIPBOARD -> true
-        }
-    }
+    private fun visibleTools(list: List<ToolbarTool>) = list.filter(toolAccess::allows)
 
     private fun isToolActive(tool: ToolbarTool): Boolean = when (tool) {
         ToolbarTool.TRAD_SIMP -> prefs.simplifiedOutputEnabled
@@ -2091,14 +2186,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         ToolbarTool.SETTINGS -> false
     }
 
-    private fun toolIconRes(tool: ToolbarTool): Int = when (tool) {
-        ToolbarTool.TRAD_SIMP -> 0
-        ToolbarTool.HANDWRITING -> R.drawable.ic_draw
-        ToolbarTool.NUMPAD -> R.drawable.ic_numpad
-        ToolbarTool.EMOJI -> R.drawable.ic_emoji
-        ToolbarTool.CLIPBOARD -> if (allowClipboard) R.drawable.ic_clipboard else R.drawable.ic_paste
-        ToolbarTool.SETTINGS -> R.drawable.ic_settings
-    }
+    private fun toolIconRes(tool: ToolbarTool) = tool.icon(allowClipboard)
 
     private fun toolDescription(tool: ToolbarTool): String = when (tool) {
         ToolbarTool.TRAD_SIMP -> if (prefs.simplifiedOutputEnabled) "目前：簡體" else "目前：繁體"
@@ -2107,7 +2195,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun executeToolbarTool(tool: ToolbarTool) {
-        if (!editorActive || editor.deviceLocked) return
+        if (!toolAccess.allows(tool) || isDeviceLocked()) return
         when (tool) {
             ToolbarTool.TRAD_SIMP -> {
                 dismissPredictions()
@@ -2176,7 +2264,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
                 contentDescription = "貼上"
                 setOnClickListener {
-                    if (!editorActive || editor.deviceLocked) return@setOnClickListener
+                    if (!editorActive || editor.deviceLocked || isDeviceLocked()) return@setOnClickListener
                     onKeyPressFeedback()
                     currentInputConnection?.performContextMenuAction(android.R.id.paste)
                 }
@@ -2298,141 +2386,43 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    private fun rebuildToolsFolder() {
-        if (rootView == null || !::toolsFolderGrid.isInitialized || isToolDragging) return
-        toolsFolderGrid.removeAllViews()
+    private fun rebuildToolsFolder(page: ToolGrid.Page = ToolGrid.Page.FOLDER) {
+        if (rootView == null || !::toolGrid.isInitialized || isToolDragging) return
         folderToolViews.clear()
-
-        val items = visibleTools(prefs.toolbarLayout.folderItems(prefs.simpleLayoutEnabled))
-        if (items.isEmpty()) {
-            val emptyTv = TextView(keyboardContext).apply {
-                text = "所有工具已移至工具列\n長按工具列圖示並拖回此處可還原"
-                gravity = Gravity.CENTER
-                setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-            }
-            toolsFolderGrid.addView(emptyTv)
-            return
+        val choices = when (page) {
+            ToolGrid.Page.FOLDER -> visibleTools(prefs.toolbarLayout.folderItems(prefs.simpleLayoutEnabled))
+                .map { FunctionKey.fromId(it.id) }
+            ToolGrid.Page.ASSIGN -> toolAccess.shortcuts()
+            ToolGrid.Page.ALL -> toolAccess.shortcuts().sortedBy { it == FunctionKey.ALL }
         }
+        toolGrid.render(page, choices.map(::faceFor), prefs.functionKey, ::isToolActive, ::toolDescription) { tile, face ->
+            val tool = face.key.tool
+            if (page == ToolGrid.Page.FOLDER && tool != null) {
+                attachToolDragTouchListener(tile, tool, fromToolbar = false)
+                folderToolViews.add(tool to tile)
+            } else {
+                fun valid() = tile.isShown && !isToolDragging && toolGrid.page == page &&
+                    toolAccess.allows(face.key) && !isDeviceLocked() && faceFor(face.key) == face
 
-        val cols = 3
-        val rows = 2
-        val tileMargin = keyboardBuilder.dp(4f)
-        val tilePad = keyboardBuilder.dp(6f)
-
-        for (r in 0 until rows) {
-            val rowLayout = LinearLayout(keyboardContext).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                )
-            }
-            for (c in 0 until cols) {
-                val idx = r * cols + c
-                if (idx < items.size) {
-                    val tool = items[idx]
-                    val active = isToolActive(tool)
-                    val tile = LinearLayout(keyboardContext).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        setBackgroundResource(if (active) R.drawable.bg_clip_card_pinned else R.drawable.bg_clip_card)
-                        setPadding(tilePad, tilePad, tilePad, tilePad)
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                            setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
-                        }
+                fun assign() {
+                    if (!valid()) return
+                    onKeyPressFeedback()
+                    prefs.functionKey = face.key
+                    keyboardBuilder.refreshFunctionKey()
+                    showKeyboardTray()
+                    keyboardRowsContainer.announceForAccessibility("功能鍵已設為" + face.label)
+                }
+                tile.setOnClickListener {
+                    if (!valid()) return@setOnClickListener
+                    if (page == ToolGrid.Page.ASSIGN) assign() else {
+                        onKeyPressFeedback()
+                        runFunction(face)
                     }
-
-                    if (tool == ToolbarTool.TRAD_SIMP) {
-                        val badge = TextView(keyboardContext).apply {
-                            text = "繁 / 簡"
-                            gravity = Gravity.CENTER
-                            setTypeface(null, Typeface.BOLD)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                            setTextColor(
-                                ContextCompat.getColor(
-                                    keyboardContext,
-                                    if (active) R.color.accent_blue else R.color.text_primary,
-                                )
-                            )
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                0,
-                                1.25f,
-                            )
-                        }
-                        tile.addView(badge)
-                    } else {
-                        val icon = ImageView(keyboardContext).apply {
-                            setImageResource(toolIconRes(tool))
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                            setPadding(
-                                keyboardBuilder.dp(8f),
-                                keyboardBuilder.dp(6f),
-                                keyboardBuilder.dp(8f),
-                                keyboardBuilder.dp(2f),
-                            )
-                            setColorFilter(
-                                ContextCompat.getColor(
-                                    keyboardContext,
-                                    if (active) R.color.accent_blue else R.color.text_primary,
-                                )
-                            )
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                0,
-                                1.25f,
-                            )
-                        }
-                        tile.addView(icon)
-                    }
-
-                    val titleTv = TextView(keyboardContext).apply {
-                        text = tool.label
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setTypeface(null, Typeface.BOLD)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_primary))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                    }
-                    tile.addView(titleTv)
-
-                    val subTv = TextView(keyboardContext).apply {
-                        text = toolDescription(tool)
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setTextColor(ContextCompat.getColor(keyboardContext, R.color.text_secondary))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                    }
-                    tile.addView(subTv)
-
-                    attachToolDragTouchListener(tile, tool, fromToolbar = false)
-                    rowLayout.addView(tile)
-                    folderToolViews.add(tool to tile)
-                } else {
-                    rowLayout.addView(View(keyboardContext).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                            setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
-                        }
-                    })
+                }
+                if (page == ToolGrid.Page.ALL && face.key != FunctionKey.ALL) {
+                    tile.setOnLongClickListener { assign(); true }
                 }
             }
-            toolsFolderGrid.addView(rowLayout)
         }
     }
 
@@ -2548,9 +2538,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         tvDragGhostLabel.text = tool.label
         dragGhostView.visibility = View.VISIBLE
 
-        if (fromToolbar && toolsPanel.visibility != View.VISIBLE) {
+        if (fromToolbar && (!toolsPanel.isVisible || functionMenuOpen())) {
             dismissPredictions()
-            isHandwritingActive = false
+            leaveHandwriting()
             quickPunctBar.visibility = View.GONE
             numpadCalcBar.visibility = View.GONE
             rebuildToolsFolderForDrag()
@@ -2756,8 +2746,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 voiceStrip.visibility = View.GONE
                 autofillStrip.visibility = View.GONE
                 refreshQuickPasteChip()
+                return
             }
         }
+        updateWindowProtection()
     }
 
     private fun updateAutoCapitalization() {

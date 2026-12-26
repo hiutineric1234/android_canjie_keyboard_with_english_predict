@@ -14,6 +14,7 @@ import com.cangjievoice.ime.prefs.KeyboardPrefs
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -41,6 +42,32 @@ private fun removePicture(file: File, revoke: (String) -> Unit) {
     revoke(file.name)
 }
 
+/** All picture writers run in this process. A process death can leave an unfinished file behind. */
+internal object PictureStaging {
+    private val generatedName = Regex("""capture[0-9]{1,20}\.tmp""")
+    private val active = mutableSetOf<File>()
+
+    @Synchronized fun create(recent: File): File =
+        File.createTempFile("capture", ".tmp", recent).also { active.add(it) }
+
+    @Synchronized fun release(file: File) {
+        if (active.remove(file)) file.delete()
+    }
+
+    @Synchronized fun removeAbandoned(recent: File) {
+        // Only direct, regular staging files in our private directory. An ongoing write may
+        // already have an old copy timestamp, so age alone is never a safe deletion test.
+        for (file in recent.listFiles().orEmpty()) {
+            if (!generatedName.matches(file.name) || file in active || !file.isFile) continue
+            try {
+                if (file.canonicalFile == File(recent.canonicalFile, file.name)) file.delete()
+            } catch (_: IOException) {
+                // Skip unverifiable paths. Regular history expiry must still run.
+            }
+        }
+    }
+}
+
 /** Each file holds both the encrypted original and preview. Never touch a capture in progress. */
 internal fun expireRecentPictures(
     recent: File, nowMs: Long, retentionMs: Long, revoke: (String) -> Unit,
@@ -64,6 +91,7 @@ internal class ClipboardPictures(context: Context) {
     private val authority = app.packageName + ".clipboard.pictures"
 
     fun expireStored(nowMs: Long): Long = synchronized(mutations) {
+        PictureStaging.removeAbandoned(recent)
         expireRecentPictures(recent, nowMs, prefs.clipboardWindowAt(nowMs), ::revoke)
     }
 
@@ -166,7 +194,7 @@ internal class ClipboardPictures(context: Context) {
             checkCurrent(uri, copiedAt)
             check(recent.isDirectory || recent.mkdirs())
             val name = UUID.randomUUID().toString().replace("-", "") + "." + extension
-            val tmp = File.createTempFile("capture", ".tmp", recent)
+            val tmp = PictureStaging.create(recent)
             try {
                 FileOutputStream(tmp).use {
                     cipher.write(it, name, preview.toByteArray(), data)
@@ -179,7 +207,7 @@ internal class ClipboardPictures(context: Context) {
                     rows(recent).drop(LIMIT).forEach { delete(it.name) }
                 }
             } finally {
-                tmp.delete()
+                PictureStaging.release(tmp)
             }
         } finally {
             data.fill(0)
@@ -221,6 +249,7 @@ internal class ClipboardPictures(context: Context) {
     fun delete(id: String) = synchronized(mutations) { removePicture(locate(id), ::revoke) }
 
     fun clearUnpinned() = synchronized(mutations) {
+        PictureStaging.removeAbandoned(recent)
         rows(recent).forEach { removePicture(it, ::revoke) }
     }
 

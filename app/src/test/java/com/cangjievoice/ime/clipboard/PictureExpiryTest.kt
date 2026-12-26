@@ -26,6 +26,30 @@ class PictureExpiryTest {
     private fun expire(now: Long, retention: Long = hour) =
         expireRecentPictures(recent, now, retention) { revoked.add(it) }
 
+    @Test fun cleanupRemovesOnlyAbandonedPrivatePictureStagingFiles() {
+        val abandoned = File.createTempFile("capture", ".tmp", recent)
+        val similar = File(recent, "capture-not-an-import.tmp").apply { writeText("keep") }
+        val other = File(recent, "capture999.tmp.bak").apply { writeText("keep") }
+        val directory = File(recent, "capture888.tmp").apply { assertTrue(mkdir()) }
+        val outside = File.createTempFile("capture", ".tmp", pinned)
+        val saved = record(recent, 'a', copiedAt)
+        val writing = PictureStaging.create(recent)
+        try {
+            assertTrue(writing.setLastModified(copiedAt))
+            PictureStaging.removeAbandoned(recent)
+            assertFalse(abandoned.exists())
+            assertTrue(writing.isFile)
+            assertTrue(saved.isFile)
+            assertTrue(similar.isFile)
+            assertTrue(other.isFile)
+            assertTrue(outside.isFile)
+            assertTrue(directory.isDirectory)
+        } finally {
+            PictureStaging.release(writing)
+        }
+        assertFalse(writing.exists())
+    }
+
     @Test fun expiryRemovesTheRecordAndRevokesItsGrantAtTheCopyDeadline() {
         val first = record(recent, 'a', copiedAt)
         val second = record(recent, 'b', copiedAt + 60_000)

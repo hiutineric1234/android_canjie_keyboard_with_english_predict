@@ -398,6 +398,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
+                    android:id="@+id/tvToolsTitle"
                     android:text="工具箱"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
@@ -466,6 +467,7 @@
                     android:layout_height="match_parent"
                     android:layout_marginHorizontal="6dp"
                     android:layout_weight="1"
+                    android:fillViewport="true"
                     android:overScrollMode="never"
                     android:scrollbars="none">
 

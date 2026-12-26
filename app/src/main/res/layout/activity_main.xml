@@ -333,6 +333,18 @@
                     style="@style/settings_spinner" />
                 <TextView
                     style="@style/settings_note"
+                    android:labelFor="@id/spFunctionKey"
+                    android:text="@string/settings_function_key" />
+                <Spinner
+                    android:id="@+id/spFunctionKey"
+                    style="@style/settings_spinner" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_function_key_note" />
+                <View style="@style/settings_divider" />
+
+                <TextView
+                    style="@style/settings_note"
                     android:labelFor="@id/spCursorSensitivity"
                     android:text="@string/settings_cursor_sensitivity" />
                 <Spinner

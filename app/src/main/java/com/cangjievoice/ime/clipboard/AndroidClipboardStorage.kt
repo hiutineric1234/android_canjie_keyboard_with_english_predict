@@ -8,6 +8,23 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
+/** SharedPreferences publishes the edit in memory even when the write to disk fails. */
+internal fun commitClipboardSnapshot(
+    encrypted: String,
+    previousEncrypted: String?,
+    previousLegacy: String?,
+    write: (String?, String?) -> Boolean,
+): Boolean {
+    var saved = false
+    try {
+        saved = write(encrypted, null)
+        return saved
+    } finally {
+        // Restore both keys before the next serialized read can mistake a failed write for success.
+        if (!saved) write(previousEncrypted, previousLegacy)
+    }
+}
+
 internal class AndroidClipboardStorage(private val prefs: KeyboardPrefs) : ClipboardStorage {
     override fun encrypted(): ByteArray? {
         val value = prefs.encryptedClipboard ?: return null
@@ -18,7 +35,10 @@ internal class AndroidClipboardStorage(private val prefs: KeyboardPrefs) : Clipb
     override fun legacy(): String? = prefs.legacyClipboard
 
     override fun replace(encrypted: ByteArray): Boolean =
-        prefs.replaceClipboard(Base64.encodeToString(encrypted, Base64.NO_WRAP))
+        commitClipboardSnapshot(
+            Base64.encodeToString(encrypted, Base64.NO_WRAP),
+            prefs.encryptedClipboard, prefs.legacyClipboard, prefs::replaceClipboard,
+        )
 
     companion object {
         private const val KEYSTORE = "AndroidKeyStore"

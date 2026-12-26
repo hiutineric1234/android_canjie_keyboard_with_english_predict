@@ -27,6 +27,34 @@ class ClipboardVaultTest {
 
     private fun key() = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
+    @Test fun failedCommitRestoresPublishedPreferenceKeysAndCanRetry() {
+        for ((oldEncrypted, oldLegacy) in listOf("old" to null, null to "legacy", null to null)) {
+            val writes = mutableListOf<Pair<String?, String?>>()
+            fun write(encrypted: String?, legacy: String?): Boolean {
+                // Like SharedPreferences, the new values are visible before disk success is known.
+                writes += encrypted to legacy
+                return writes.size != 1
+            }
+            assertFalse(commitClipboardSnapshot("new", oldEncrypted, oldLegacy, ::write))
+            assertEquals(listOf("new" to null, oldEncrypted to oldLegacy), writes)
+            assertTrue(commitClipboardSnapshot("new", oldEncrypted, oldLegacy, ::write))
+            assertEquals(3, writes.size)
+            assertEquals("new" to null, writes.last())
+        }
+    }
+
+    @Test fun exceptionalMigrationAlsoRestoresTheLegacyValue() {
+        val writes = mutableListOf<Pair<String?, String?>>()
+        assertThrows(IllegalStateException::class.java) {
+            commitClipboardSnapshot("new", null, "legacy") { encrypted, old ->
+                writes += encrypted to old
+                if (writes.size == 1) error("storage unavailable")
+                true
+            }
+        }
+        assertEquals(listOf("new" to null, null to "legacy"), writes)
+    }
+
     @Test fun expiryPreservesPinsAndOnlyCommitsWhenNecessary() {
         val storage = MemoryStorage()
         val key = key()

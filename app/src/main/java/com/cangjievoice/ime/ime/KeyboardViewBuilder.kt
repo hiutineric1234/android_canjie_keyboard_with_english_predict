@@ -62,7 +62,8 @@ class KeyboardViewBuilder(
         fun onShiftTap()
         fun onShiftLongPress()
         fun onPageChange(page: KeyboardPage)
-        fun onSwitchModeQuick()
+        fun functionKeyFace(): FunctionKeyFace
+        fun onFunctionKey(face: FunctionKeyFace, customize: Boolean)
         fun onShowQuickPunctuation(items: List<String>)
         fun onKeyPressFeedback()
         fun isKeyPreviewEnabled(): Boolean
@@ -76,6 +77,7 @@ class KeyboardViewBuilder(
 
     // Cached references for <0.2ms in-place Shift updates (zero view rebuilds while typing)
     private val alphaLetterViews = ArrayList<Pair<Char, TextView>>(26)
+    private var shortcutFrame: FrameLayout? = null
     private var shiftFrame: FrameLayout? = null
     private var shiftIcon: ImageView? = null
     private var shiftShowsRadicals: Boolean = false
@@ -144,6 +146,7 @@ class KeyboardViewBuilder(
         dismissPopups()
         cancelSpaceTouch = null
         alphaLetterViews.clear()
+        shortcutFrame = null
         shiftFrame = null
         shiftIcon = null
         shiftShowsRadicals = mode.isChinese
@@ -237,9 +240,9 @@ class KeyboardViewBuilder(
         }
         container.addView(r2)
 
-        // Row 3: Shift + Z-M + Backspace (Z keeps '*' wildcard in Chinese modes even in Simple Layout)
+        // Row 3: Chinese shortcut or English Shift, followed by Z–M and Backspace (Z keeps '*' wildcard in Chinese modes even in Simple Layout)
         val r3 = createRow(heightDp = rowHeightDp)
-        r3.addView(createShiftKey(showRadicals, shiftState, weight = 1.45f))
+        r3.addView(if (showRadicals) createFunctionKey(1.45f) else createShiftKey(shiftState, 1.45f))
         for (ch in botRow) {
             val sym = longPressSymbolFor(ch, isChinese = showRadicals)
             val keepWildcard = showRadicals && ch == 'z'
@@ -739,69 +742,98 @@ class KeyboardViewBuilder(
         return tv
     }
 
-    private fun createShiftKey(showRadicals: Boolean, shiftState: ShiftState, weight: Float): View {
+    private fun createFunctionKey(weight: Float): View {
         val frame = FrameLayout(context).apply {
             layoutParams = keyLayoutParams(weight)
-            skin.applyKey(this,
-                if (showRadicals) {
-                    R.drawable.bg_key_action
-                } else {
-                    when (shiftState) {
-                        ShiftState.LOCKED -> R.drawable.bg_key_enter
-                        ShiftState.ON -> R.drawable.bg_key_action_active
-                        ShiftState.OFF -> R.drawable.bg_key_action
-                    }
-                }
-            )
-            isClickable = true
-            isLongClickable = !showRadicals
-            contentDescription = if (showRadicals) "切換輸入模式" else "大寫（連按兩次或長按鎖定）"
+            skin.applyKey(this, R.drawable.bg_key_action)
+            isFocusable = true
         }
+        shortcutFrame = frame
+        refreshFunctionKey()
+        return frame
+    }
 
-        if (showRadicals) {
-            val tv = TextView(context).apply {
-                typeface = skin.typeface
-                text = "中/英"
-                gravity = Gravity.CENTER
-                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTypeface(skin.typeface, Typeface.BOLD)
-            }
-            frame.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            frame.setOnClickListener {
-                callbacks.onKeyPressFeedback()
-                callbacks.onSwitchModeQuick()
+    fun refreshFunctionKey() {
+        val frame = shortcutFrame ?: return
+        val face = callbacks.functionKeyFace()
+        if (frame.tag == face) return
+        frame.tag = face
+        frame.removeAllViews()
+        val tint = context.getColor(R.color.text_primary)
+        val content = if (face.badge.isEmpty()) {
+            ImageView(context).apply {
+                setImageResource(face.icon)
+                setColorFilter(tint)
+                scaleType = ImageView.ScaleType.FIT_CENTER
             }
         } else {
-            val icon = ImageView(context).apply {
-                setImageResource(
-                    if (shiftState == ShiftState.LOCKED) R.drawable.ic_shift_locked else R.drawable.ic_shift
+            TextView(context).apply {
+                text = face.badge
+                gravity = Gravity.CENTER
+                setTextColor(tint)
+                setTypeface(skin.typeface, Typeface.BOLD)
+                textSize = if (face.badge.length > 1) 12.5f else 18f
+            }
+        }
+        content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val width = if (face.badge.isNotEmpty()) ViewGroup.LayoutParams.MATCH_PARENT else dp(26f)
+        frame.addView(content, FrameLayout.LayoutParams(width, dp(26f), Gravity.CENTER))
+        val more = TextView(context).apply {
+            text = "⋯"
+            textSize = 11f
+            setTextColor(skin.hint)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        frame.addView(more, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END,
+        ).apply { marginEnd = dp(7f); topMargin = dp(2f) })
+        frame.contentDescription = "功能鍵，" + face.label + "，長按自訂"
+        fun valid() = frame === shortcutFrame && frame.isShown && frame.tag == face
+        frame.setOnClickListener { if (valid()) callbacks.onFunctionKey(face, customize = false) }
+        frame.setOnLongClickListener {
+            if (valid()) callbacks.onFunctionKey(face, customize = true)
+            true
+        }
+    }
+
+    private fun createShiftKey(shiftState: ShiftState, weight: Float): View {
+        val frame = FrameLayout(context).apply {
+            layoutParams = keyLayoutParams(weight)
+            skin.applyKey(this, when (shiftState) {
+                ShiftState.LOCKED -> R.drawable.bg_key_enter
+                ShiftState.ON -> R.drawable.bg_key_action_active
+                ShiftState.OFF -> R.drawable.bg_key_action
+            })
+            contentDescription = "大寫（連按兩次或長按鎖定）"
+        }
+        val icon = ImageView(context).apply {
+            setImageResource(
+                if (shiftState == ShiftState.LOCKED) R.drawable.ic_shift_locked else R.drawable.ic_shift
+            )
+            setColorFilter(
+                ContextCompat.getColor(
+                    context,
+                    when (shiftState) {
+                        ShiftState.LOCKED -> R.color.accent_blue_text
+                        ShiftState.ON -> R.color.chip_active_text
+                        ShiftState.OFF -> R.color.text_primary
+                    }
                 )
-                setColorFilter(
-                    ContextCompat.getColor(
-                        context,
-                        when (shiftState) {
-                            ShiftState.LOCKED -> R.color.accent_blue_text
-                            ShiftState.ON -> R.color.chip_active_text
-                            ShiftState.OFF -> R.color.text_primary
-                        }
-                    )
-                )
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
-            }
-            frame.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            shiftFrame = frame
-            shiftIcon = icon
-            frame.setOnClickListener {
-                callbacks.onKeyPressFeedback()
-                callbacks.onShiftTap()
-            }
-            frame.setOnLongClickListener {
-                callbacks.onKeyPressFeedback()
-                callbacks.onShiftLongPress()
-                true
-            }
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+        }
+        frame.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        shiftFrame = frame
+        shiftIcon = icon
+        frame.setOnClickListener {
+            callbacks.onKeyPressFeedback()
+            callbacks.onShiftTap()
+        }
+        frame.setOnLongClickListener {
+            callbacks.onKeyPressFeedback()
+            callbacks.onShiftLongPress()
+            true
         }
         return frame
     }

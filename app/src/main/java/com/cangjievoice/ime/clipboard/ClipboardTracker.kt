@@ -15,9 +15,31 @@ data class QuickPasteCandidate(
     val isSensitive: Boolean,
 )
 
+private const val PENDING = 0L
+
+/** A queued read, write or failed older import must not resolve another pending capture. */
+internal fun resolveQuickPaste(
+    current: QuickPasteCandidate?,
+    pending: ClipboardItem?,
+    snapshot: List<ClipboardItem>?,
+    removed: (Long) -> Boolean,
+): QuickPasteCandidate? {
+    val capture = current?.takeUnless { it.isSensitive }?.item ?: return current
+    if (removed(capture.timestamp)) return null
+    if (capture.id == PENDING && capture !== pending) return current
+    if (snapshot == null) {
+        // Offer a direct system paste only for the failed capture, without retaining its text.
+        return if (capture.id == PENDING) QuickPasteCandidate(ClipboardItem(-1L, "", capture.timestamp), true)
+        else current
+    }
+    return snapshot.firstOrNull { it.timestamp == capture.timestamp && it.text == capture.text }
+        ?.let { QuickPasteCandidate(it, false) }
+}
+
 class ClipboardTracker(
     context: Context,
     private val prefs: KeyboardPrefs,
+    private val canCapture: () -> Boolean,
     private val onHistoryUpdated: () -> Unit = {},
 ) {
     private val app = context.applicationContext
@@ -70,10 +92,11 @@ class ClipboardTracker(
     }
 
     fun currentImageUri(): Uri? = if (currentImageTimestamp() != null) imageUri else null
-    fun currentImageTimestamp(): Long? = imageTime?.takeIf { active && !expired(it) }
+    fun currentImageTimestamp(): Long? = imageTime?.takeIf { active && !removed(it) && !expired(it) }
 
     fun captureCurrentClip() {
-        if (!active) return
+        // Keyguard can appear before Android delivers the matching finish-input callback.
+        if (!active || !canCapture()) return
         val previous = current
         val previousImage = imageUri
         val previousTime = imageTime
@@ -130,7 +153,7 @@ class ClipboardTracker(
         if (saved != null) return QuickPasteCandidate(saved, false)
         // Only publish a preview once the vault has accepted this capture.
         val pending = QuickPasteCandidate(ClipboardItem(PENDING, text, time), false)
-        updateHistory(captureTime = time) { store ->
+        updateHistory(pending = pending.item) { store ->
             if (store.getAll().none { it.text == text && it.timestamp >= time }) store.add(text, time)
         }
         return pending
@@ -227,9 +250,10 @@ class ClipboardTracker(
         }
     }
 
-    private fun updateHistory(captureTime: Long? = null, change: (ClipboardHistoryStore) -> Unit = {}) {
+    private fun updateHistory(pending: ClipboardItem? = null, change: (ClipboardHistoryStore) -> Unit = {}) {
         if (!active) return
         val editor = session
+        val captureTime = pending?.timestamp
         worker.execute {
             // Explicit removals survive an editor change. Automatic imports do not.
             fun allowed() = captureTime == null ||
@@ -245,20 +269,8 @@ class ClipboardTracker(
             }
             main.post {
                 if (editor != session || !active) return@post
-                val capture = current?.takeUnless { it.isSensitive }?.item
                 if (snapshot != null) items = snapshot
-                if (capture != null && removed(capture.timestamp)) {
-                    current = null
-                } else if (snapshot != null) {
-                    if (capture != null) {
-                        val row = items.firstOrNull { it.timestamp == capture.timestamp && it.text == capture.text }
-                        if (row != null) current = QuickPasteCandidate(row, false)
-                        else if (capture.id != PENDING || captureTime == capture.timestamp) current = null
-                    }
-                } else if (capture?.id == PENDING) {
-                    // Offer a direct system paste, without caching unprotected text.
-                    current = QuickPasteCandidate(ClipboardItem(-1L, "", capture.timestamp), true)
-                }
+                current = resolveQuickPaste(current, pending, snapshot, ::removed)
                 // A queued UI callback may have crossed a deadline or a settings change.
                 pruneSnapshot()
                 onHistoryUpdated()
@@ -267,8 +279,6 @@ class ClipboardTracker(
     }
 
     companion object {
-        private const val PENDING = 0L
-
         // Serialize writes across IME recreation; no Keystore or disk work runs on the UI thread.
         private val worker = Executors.newSingleThreadExecutor()
 

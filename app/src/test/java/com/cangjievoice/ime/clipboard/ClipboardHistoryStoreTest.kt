@@ -7,6 +7,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipboardHistoryStoreTest {
+    @Test fun onlyTheMatchingPendingImportMayResolveOrMaskItsPreview() {
+        val pending = ClipboardItem(0L, "new copy", 20L)
+        val chip = QuickPasteCandidate(pending, false)
+        val saved = pending.copy(id = 4L)
+        for (older in listOf(null, pending.copy(timestamp = 10L), pending.copy())) {
+            assertEquals(chip, resolveQuickPaste(chip, older, null) { false })
+            assertEquals(chip, resolveQuickPaste(chip, older, emptyList()) { false })
+        }
+        assertEquals(QuickPasteCandidate(saved, false), resolveQuickPaste(chip, pending, listOf(saved)) { false })
+        val masked = QuickPasteCandidate(ClipboardItem(-1L, "", 20L), true)
+        assertEquals(masked, resolveQuickPaste(chip, pending, null) { false })
+        assertEquals(masked, resolveQuickPaste(masked, pending, listOf(saved)) { false })
+        assertNull(resolveQuickPaste(chip, pending, null) { true })
+        assertNull(resolveQuickPaste(chip, pending, emptyList()) { false })
+    }
+
     @Test fun expiryUsesCopyTimeAndLeavesPinsAlone() {
         val hour = 3_600_000L
         val store = ClipboardHistoryStore()

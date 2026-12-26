@@ -9,7 +9,9 @@ import com.cangjievoice.ime.personal.PersonalEntry
 import com.cangjievoice.ime.personal.PersonalMatch
 import com.cangjievoice.ime.personal.PersonalMatcher
 import com.cangjievoice.ime.personal.PersonalStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +19,25 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A session shares one snapshot. Its first eligible lookup starts the Keystore work. */
+internal fun CoroutineScope.lazyPersonalEntries(
+    revision: Long,
+    currentRevision: () -> Long,
+    load: () -> List<PersonalEntry>,
+): Deferred<List<PersonalEntry>> = async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+    try {
+        if (revision != currentRevision()) return@async emptyList()
+        val saved = load()
+        ensureActive()
+        if (revision == currentRevision()) saved else emptyList()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        // A locked or unavailable key must not disrupt normal typing.
+        emptyList()
+    }
+}
 
 /** One editor session at a time. Only a keyboard edit can trigger a lookup, never focus alone. */
 internal class PersonalCompletions(
@@ -46,19 +67,13 @@ internal class PersonalCompletions(
             return
         }
         if (revision == 0L) return
-        entries = scope.async(Dispatchers.IO) {
-            try {
-                store.load()
-            } catch (_: Exception) {
-                // A locked or unavailable key must not disrupt normal typing.
-                emptyList()
-            }
-        }
+        entries = scope.lazyPersonalEntries(revision, { PersonalStore.revision(app) }, store::load)
     }
 
     fun stop() {
         entries?.cancel()
         entries = null
+        revision = 0L
         cancel()
     }
 
@@ -86,15 +101,16 @@ internal class PersonalCompletions(
         if (!requested || connection == null || start != end || end < 2) return
         cursor = end
         val onlyEmail = emailsOnly
+        fun current() = source === entries && cursor == end && revision == PersonalStore.revision(app)
         lookup = scope.launch {
             val saved = source.await()
-            if (saved.isEmpty()) return@launch
+            if (saved.isEmpty() || !current()) return@launch
             val result = withContext(Dispatchers.IO) {
                 ensureActive()
                 val before = readPrefixContext(connection, end) ?: return@withContext null
                 PersonalMatcher.match(saved, before, onlyEmail)
             } ?: return@launch
-            if (source !== entries || revision != PersonalStore.revision(app)) return@launch
+            if (!current()) return@launch
             match = result
             candidates = result.suggestions.map {
                 Candidate(it.text, CandidateType.PERSONAL, hint = if (it.isEmail) "電郵" else "捷徑")
@@ -110,6 +126,7 @@ internal class PersonalCompletions(
             revision != PersonalStore.revision(app)) return false
         val end = cursor
         val before = readPrefixContext(connection, end) ?: return false
+        if (shown !== match || cursor != end || revision != PersonalStore.revision(app)) return false
         if (PersonalMatcher.match(shown.suggestions, before, emailsOnly)?.prefix != shown.prefix) return false
         val start = end - shown.prefix.length
         if (start < 0) return false

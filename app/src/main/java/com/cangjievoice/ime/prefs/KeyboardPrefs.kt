@@ -98,6 +98,18 @@ class KeyboardPrefs(context: Context) {
         get() = KeyboardHeight.fromId(prefs.getString(KEY_KEYBOARD_HEIGHT, KeyboardHeight.TALL.id))
         set(value) = prefs.edit().putString(KEY_KEYBOARD_HEIGHT, value.id).apply()
 
+    var functionKey: FunctionKey
+        get() = FunctionKey.fromId(prefs.getString(KEY_FUNCTION_KEY, null))
+        set(value) = prefs.edit().putString(KEY_FUNCTION_KEY, value.id).apply()
+
+    internal fun observeFunctionKey(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_FUNCTION_KEY) onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     var cursorSensitivity: CursorSensitivity
         get() {
             val stored = prefs.getString(KEY_CURSOR_SENSITIVITY, null)
@@ -215,9 +227,9 @@ class KeyboardPrefs(context: Context) {
         set(value) = prefs.edit().putLong(KEY_REMOVED_CLIPBOARD_TIMESTAMP, value).apply()
 
     /** Background worker only. Retire the plaintext value in the same disk transaction. */
-    internal fun replaceClipboard(encrypted: String): Boolean = prefs.edit()
+    internal fun replaceClipboard(encrypted: String?, legacy: String?): Boolean = prefs.edit()
         .putString(KEY_CLIPBOARD_ENCRYPTED, encrypted)
-        .remove(KEY_CLIPBOARD_DATA)
+        .putString(KEY_CLIPBOARD_DATA, legacy)
         .commit()
 
     companion object {
@@ -236,6 +248,7 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_KEYBOARD_STYLE = "keyboard_style"
         private const val KEY_KEYBOARD_THEME = "keyboard_theme"
         private const val KEY_KEYBOARD_HEIGHT = "keyboard_height"
+        private const val KEY_FUNCTION_KEY = "function_key"
         private const val KEY_CURSOR_SENSITIVITY = "cursor_sensitivity"
         private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"

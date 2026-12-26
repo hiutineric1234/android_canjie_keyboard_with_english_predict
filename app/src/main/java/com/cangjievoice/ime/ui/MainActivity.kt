@@ -26,6 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.emoji.EmojiAssets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -38,6 +39,7 @@ import com.cangjievoice.ime.ime.KeyboardSkin
 import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.prefs.ClipboardRetention
 import com.cangjievoice.ime.prefs.CursorSensitivity
+import com.cangjievoice.ime.prefs.FunctionKey
 import com.cangjievoice.ime.prefs.KeyboardHeight
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import com.cangjievoice.ime.prefs.KeyboardStyle
@@ -48,6 +50,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: KeyboardPrefs
+    private var stopObservingFunctionKey: (() -> Unit)? = null
 
     private var setupExpanded = false
 
@@ -85,7 +88,14 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         setupSettings()
         testScope.launch {
-            val emoji = withContext(Dispatchers.IO) { EmojiAssets.load(assets) }
+            val emoji = try {
+                withContext(Dispatchers.IO) { EmojiAssets.load(assets) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // The optional emoji preview must never prevent access to settings.
+                return@launch
+            }
             val input = binding.etTestInput
             input.filters = input.filters + TestEmojiFilter(emoji, input.paint)
         }
@@ -100,6 +110,19 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         // The system IME picker can close without triggering onResume.
         if (hasFocus && ::binding.isInitialized) refreshStatusChecklist()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The test field can show the keyboard without leaving this activity.
+        stopObservingFunctionKey = prefs.observeFunctionKey(::refreshFunctionKey)
+        refreshFunctionKey()
+    }
+
+    override fun onStop() {
+        stopObservingFunctionKey?.invoke()
+        stopObservingFunctionKey = null
+        super.onStop()
     }
 
     override fun onResume() {
@@ -358,6 +381,14 @@ class MainActivity : AppCompatActivity() {
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
+    }
+
+    private fun refreshFunctionKey() {
+        val choices = FunctionKey.options(offlineBuild)
+        val current = FunctionKey.effective(prefs.functionKey, offlineBuild, false)
+        val spinner = binding.spFunctionKey
+        if (spinner.adapter != null && choices.getOrNull(spinner.selectedItemPosition) == current) return
+        bindChoices(spinner, choices, current, { it.label }) { prefs.functionKey = it }
     }
 
     private fun refreshEnabledModesUi() {

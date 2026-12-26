@@ -35,11 +35,13 @@
     <string name="settings_auto_cap">英文句首自動大寫</string>
     <string name="settings_layout">版面與按鍵</string>
     <string name="settings_height">鍵盤高度</string>
+    <string name="settings_function_key">自訂功能鍵</string>
+    <string name="settings_function_key_note">中文鍵盤原有的「中/英」鍵預設開啟「全部工具」。長按可更改功能，快速左右滑動空白鍵可切換輸入模式。</string>
     <string name="settings_cursor_sensitivity">空白鍵游標靈敏度</string>
     <string name="settings_cursor_slow">慢</string>
     <string name="settings_cursor_normal">標準（預設）</string>
     <string name="settings_cursor_fast">快</string>
-    <string name="settings_cursor_gestures">在空白鍵上快速左右滑動可切換輸入模式。按住 0.35 秒後左右拖動可移動游標，原地放開則顯示系統鍵盤清單。</string>
+    <string name="settings_cursor_gestures">按住空白鍵 0.35 秒後左右拖動可移動游標，原地放開則顯示系統鍵盤清單。</string>
     <string name="settings_numbers">顯示數字列</string>
     <string name="settings_simple">簡約版面</string>
     <string name="settings_simple_note">隱藏部分功能鍵和符號提示</string>

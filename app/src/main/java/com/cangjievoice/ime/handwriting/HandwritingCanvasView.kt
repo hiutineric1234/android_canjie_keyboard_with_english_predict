@@ -59,7 +59,14 @@ class HandwritingCanvasView @JvmOverloads constructor(
         }
     }
 
-    fun hasStrokes(): Boolean = strokeCount > 0
+    fun hasStrokes(): Boolean = strokeCount > 0 || currentStrokeBuilder != null
+
+    /** Ink may have been entered before the recognition model finished loading. */
+    fun retryPendingInk() {
+        if (currentStrokeBuilder != null || strokeCount == 0) return
+        mainHandler.removeCallbacks(recognizeRunnable)
+        mainHandler.post(recognizeRunnable)
+    }
 
     fun applyStyle(strokeColor: Int, guideColor: Int) {
         strokePaint.color = strokeColor
@@ -127,7 +134,8 @@ class HandwritingCanvasView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                currentStrokeBuilder = null
+                // A partial stroke must never be displayed as part of another character.
+                clear()
                 return true
             }
         }

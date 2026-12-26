@@ -20,6 +20,7 @@ import com.cangjievoice.ime.R
 internal class InlineAutofillController(
     private val service: InputMethodService,
     private val changed: () -> Unit,
+    private val canDisplay: () -> Boolean,
 ) {
     private var container: LinearLayout? = null
     private var generation = 0L
@@ -96,7 +97,7 @@ internal class InlineAutofillController(
                 Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
                 service.mainExecutor
             ) { contentView ->
-                if (generation != requestGeneration || contentView == null) return@inflate
+                if (generation != requestGeneration || contentView == null || !canDisplay()) return@inflate
                 contentView.isZOrderedOnTop = true
                 val existingLp = contentView.layoutParams
                 val chipW = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT

@@ -17,6 +17,7 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -32,8 +33,12 @@ internal class PictureClipboardController(
     private val keyboardPrefs by lazy { KeyboardPrefs(app) }
     private val prefs by lazy { app.getSharedPreferences("clip_picture_state", Context.MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
-    @Volatile private var current: Pair<Uri, Long>? = null
-    @Volatile private var generation = 0L
+    private val captures = PictureImports<Uri>(
+        worker, imports,
+        removed = { keyboardPrefs.removedClipboardTimestamp },
+        remember = { keyboardPrefs.removedClipboardTimestamp = it },
+    )
+    private var generation = 0L
     private var opened = false
     private var captureFailed = false
     private var snapshot: List<PictureItem> = emptyList()
@@ -47,7 +52,7 @@ internal class PictureClipboardController(
 
     fun reset() {
         generation++
-        current = null
+        captures.reset()
         opened = false
         captureFailed = false
         snapshot = emptyList()
@@ -57,24 +62,17 @@ internal class PictureClipboardController(
         if (!enabled()) return
         // ClipboardTracker supplies a witnessed copy time on Android versions without timestamps.
         if (uri == null || timestamp == null || uri.authority == app.packageName + ".clipboard.pictures") {
-            current = null
+            captures.reset()
             captureFailed = false
             return
         }
-        val clip = uri to timestamp
-        if (current == clip) return
-        current = clip
-        captureFailed = false
-        val session = generation
-        fun valid() = session == generation && current === clip
-        imports.execute {
-            if (!valid()) return@execute
+        val queued = captures.enqueue(uri, timestamp) { valid ->
             val success = try {
                 if (prefs.getLong("last_import", -1L) != timestamp) {
                     val now = System.currentTimeMillis()
                     val retention = keyboardPrefs.clipboardWindowAt(now)
                     if (timestamp in 1..now && !clipboardExpired(timestamp, now, retention)) {
-                        store.capture(uri, timestamp, ::valid)
+                        store.capture(uri, timestamp, valid)
                         ClipboardExpiry.reschedule(app)
                     }
                     prefs.edit().putLong("last_import", timestamp).apply()
@@ -90,6 +88,7 @@ internal class PictureClipboardController(
                 }
             }
         }
+        if (queued) captureFailed = false
     }
 
     fun open() {
@@ -109,7 +108,15 @@ internal class PictureClipboardController(
 
     fun pin(item: PictureItem) = load { store.togglePin(item.id) }
     fun delete(item: PictureItem) = load { store.delete(item.id) }
-    fun clearUnpinned() = load { store.clearUnpinned() }
+    fun clearUnpinned() {
+        if (!enabled()) return
+        generation++ // Discard pending panel loads as well as in-flight imports.
+        captures.clear()
+        captureFailed = false
+        load { store.clearUnpinned() }
+        snapshot = snapshot.filter { it.isPinned }
+        changed()
+    }
 
     private fun load(change: (() -> Unit)? = null) {
         if (!enabled()) return
@@ -183,5 +190,40 @@ internal class PictureClipboardController(
             1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1),
             ThreadPoolExecutor.DiscardOldestPolicy(),
         )
+    }
+}
+
+/** Only the editor thread changes the observed event. Readers recheck it before publishing a file. */
+internal class PictureImports<T>(
+    private val edits: Executor,
+    private val imports: Executor,
+    private val removed: () -> Long,
+    private val remember: (Long) -> Unit,
+) {
+    @Volatile private var current: Pair<T, Long>? = null
+
+    fun reset() {
+        current = null
+    }
+
+    fun clear() {
+        val timestamp = current?.second
+        reset()
+        // A dismissed Android clipboard item can still be available after reopening the IME.
+        if (timestamp != null) remember(timestamp)
+    }
+
+    fun enqueue(source: T, timestamp: Long, capture: (() -> Boolean) -> Unit): Boolean {
+        val clip = source to timestamp
+        if (current == clip || timestamp == removed()) return false
+        current = clip
+        fun valid() = current === clip
+        // A new copy must follow earlier clears, but slow external reads must never block edits.
+        edits.execute {
+            if (valid()) imports.execute {
+                if (valid()) capture(::valid)
+            }
+        }
+        return true
     }
 }
