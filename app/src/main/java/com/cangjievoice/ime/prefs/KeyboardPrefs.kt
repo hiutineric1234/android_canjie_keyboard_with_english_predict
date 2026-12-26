@@ -2,6 +2,7 @@ package com.cangjievoice.ime.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.cangjievoice.ime.emoji.EmojiHistory
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.voice.VoiceLanguage
 
@@ -101,12 +102,27 @@ class KeyboardPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SIMPLE_LAYOUT, false)
         set(value) = prefs.edit().putBoolean(KEY_SIMPLE_LAYOUT, value).apply()
 
-    var recentEmojis: List<String>
-        get() {
-            val raw = prefs.getString(KEY_RECENT_EMOJIS, "") ?: ""
-            return if (raw.isEmpty()) emptyList() else raw.split('\u001F').filter { it.isNotEmpty() }
-        }
-        set(value) = prefs.edit().putString(KEY_RECENT_EMOJIS, value.joinToString("\u001F")).apply()
+    private fun emojiHistory() = EmojiHistory(
+        encoded = prefs.getString(KEY_EMOJI_HISTORY, null),
+        legacyRecent = prefs.getString(KEY_RECENT_EMOJIS, null),
+    )
+
+    val recentEmojis: List<String> get() = emojiHistory().recent
+    val frequentEmojis: List<String> get() = emojiHistory().frequent
+
+    /** The IME calls this only after a successful picker commit in an eligible field. */
+    fun recordEmoji(emoji: String) {
+        val history = emojiHistory()
+        if (!history.record(emoji)) return
+        prefs.edit()
+            .putString(KEY_EMOJI_HISTORY, history.encode())
+            .remove(KEY_RECENT_EMOJIS)
+            .apply()
+    }
+
+    fun clearEmojiHistory() {
+        prefs.edit().remove(KEY_EMOJI_HISTORY).remove(KEY_RECENT_EMOJIS).apply()
+    }
 
     var clipboardEnabled: Boolean
         get() = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, true)
@@ -215,6 +231,7 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_KEYBOARD_HEIGHT = "keyboard_height"
         private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
+        private const val KEY_EMOJI_HISTORY = "emoji_history_v1"
         private const val KEY_CLIPBOARD_ENABLED = "clipboard_enabled"
         private const val KEY_CLIPBOARD_CUTOFF_MS = "clipboard_cutoff_ms"
         private const val KEY_CLIPBOARD_RETENTION_MS = "clipboard_retention_ms"

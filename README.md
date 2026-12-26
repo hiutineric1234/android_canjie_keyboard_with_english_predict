@@ -28,6 +28,14 @@ To save a phrase, add an English shortcut such as **omw** for **On my way**. Sho
 
 Only entries that you explicitly save are used. They are encrypted locally using a separate Android Keystore key. The app does not import contacts or save typed addresses automatically. Personal suggestions stay off in password, private, URL, numeric and no-suggestion fields. Suggestions can be visible to others looking at the screen in ordinary fields, so keep passwords and verification codes in your password manager.
 
+### Emoji picker
+
+Open **工具箱 → 表情符號**. Choose from nine categories, including animals, objects and flags. A dot on an emoji means you can long-press it for skin tones, including two-person combinations. The picker covers 1,923 base emoji and 2,040 skin-tone variants from [Unicode Emoji 18](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt). It uses the phone’s emoji font and shows a text label for unsupported designs. Appearance also depends on the receiving app.
+
+- Tap **搜尋表情符號** and type a word such as **cat** or **hong kong**. The language button switches to your Chinese layout (倉3, 倉5 or 速成). Select a character to search for **心**, **香港**, **飲茶** or **唔該**. Search uses the bundled dictionary and emoji catalogue. Search words stay in memory while the panel is open and are never inserted into the chat.
+- The clock shows recent picks and the star shows repeat favourites. Standard and Online store counts for the last 64 distinct choices on the device. Open either tab and tap the bin to clear both lists. Private fields and Offline hide these tabs and skip history updates.
+- Emoji sequences and names come from Unicode and CLDR 49. The [sources](app/src/main/assets/emoji/sources.txt) and [licence](app/src/main/assets/emoji/LICENSE.txt) ship with the app. To regenerate the data, run `python tools/generate_emoji.py` using Python 3.10+ with internet access. The installed picker needs no network connection.
+
 ### Spoken punctuation (Standard and Online)
 
 Under **語音、手寫與剪貼簿 → 口述標點符號**, Chinese dictation converts spoken commands in the live preview and final text by default. For example, say **你好逗號香港句號** to enter **你好，香港。** It accepts Traditional and Simplified spellings, including 句號、逗號、問號、感嘆號、頓號、冒號、分號、省略號、破折號、換行 and 另起一段. Turn the switch off to dictate the command names literally.

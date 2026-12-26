@@ -40,6 +40,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -52,8 +53,7 @@ import com.cangjievoice.ime.clipboard.clipboardDelay
 import com.cangjievoice.ime.clipboard.ClipboardItem
 import com.cangjievoice.ime.clipboard.ClipboardPolicy
 import com.cangjievoice.ime.clipboard.ClipboardTracker
-import com.cangjievoice.ime.emoji.EmojiAdapter
-import com.cangjievoice.ime.emoji.EmojiCategory
+import com.cangjievoice.ime.emoji.EmojiPicker
 import com.cangjievoice.ime.emoji.EmojiData
 import com.cangjievoice.ime.engine.AndroidSqliteDataSource
 import com.cangjievoice.ime.engine.CangjieRadicals
@@ -81,6 +81,8 @@ import com.cangjievoice.ime.voice.VoicePermissionActivity
 import com.cangjievoice.ime.voice.VoiceState
 import com.cangjievoice.ime.voice.VoiceTypingController
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -152,7 +154,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var btnMicActive: ImageButton
     private lateinit var btnMaskedClip: View
     private lateinit var tvClipboardEmpty: TextView
-    private lateinit var tvEmojiEmpty: TextView
     private var micPulseAnimator: AnimatorSet? = null
 
     private val pinnedToolViews = mutableListOf<Pair<ToolbarTool, View>>()
@@ -176,9 +177,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var stripCandidateAdapter: CandidateAdapter
     private lateinit var gridCandidateAdapter: CandidateAdapter
     private lateinit var clipboardAdapter: ClipboardAdapter
-    private lateinit var emojiAdapter: EmojiAdapter
-    private var activeEmojiCategory: EmojiCategory = EmojiCategory.SMILEYS
-    private lateinit var emojiTabs: List<Pair<TextView, EmojiCategory>>
+    private var emojiPicker: EmojiPicker? = null
+    private val emojiCatalog by lazy {
+        serviceScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            assets.open("emoji/catalog.tsv").bufferedReader().use { EmojiData.read(it) }
+        }
+    }
+
 
     private var currentMode: InputMode = InputMode.CANGJIE_3
     private var currentPage: KeyboardPage = KeyboardPage.ALPHA
@@ -358,6 +363,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onCreateInputView(): View {
+        emojiPicker?.close()
+        emojiPicker = null
         if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
         // Constrain the fixed-height key rows and two-line suggestions, never the editor or settings.
         appliedNightMode = desiredNightMode
@@ -446,17 +453,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             onKeyPressFeedback()
             pasteMaskedClip(timestamp)
         }
-        tvEmojiEmpty = view.findViewById(R.id.tvEmojiEmpty)
-
-        emojiTabs = listOf(
-            view.findViewById<TextView>(R.id.tabEmojiRecent) to EmojiCategory.RECENT,
-            view.findViewById<TextView>(R.id.tabEmojiSmileys) to EmojiCategory.SMILEYS,
-            view.findViewById<TextView>(R.id.tabEmojiGestures) to EmojiCategory.GESTURES,
-            view.findViewById<TextView>(R.id.tabEmojiFood) to EmojiCategory.FOOD,
-            view.findViewById<TextView>(R.id.tabEmojiTravel) to EmojiCategory.TRAVEL,
-            view.findViewById<TextView>(R.id.tabEmojiSymbols) to EmojiCategory.SYMBOLS,
-        )
-
         handwritingCanvas = view.findViewById(R.id.handwritingCanvas)
         lookupBoxContainer = view.findViewById(R.id.lookupBoxContainer)
         tvLookupBadge = view.findViewById(R.id.tvLookupBadge)
@@ -556,21 +552,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             adapter = clipboardAdapter
             itemAnimator = null
         }
-
-        emojiAdapter = EmojiAdapter { emoji ->
-            onKeyPressFeedback()
-            if (composingBuffer.isNotEmpty()) commitRawComposing()
-            currentInputConnection?.commitText(emoji, 1)
-            if (!privateField && !offlineBuild) prefs.recentEmojis = EmojiData.updateRecent(prefs.recentEmojis, emoji)
-            if (activeEmojiCategory == EmojiCategory.RECENT) {
-                refreshEmojiGrid()
-            }
-        }
-        view.findViewById<RecyclerView>(R.id.rvEmoji).apply {
-            layoutManager = GridLayoutManager(this@CangjieImeService, 7)
-            adapter = emojiAdapter
-            itemAnimator = null
-        }
     }
 
     private fun setupToolbarClicks(view: View) {
@@ -655,24 +636,6 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             if (!commitTopHandwritingIfAny()) {
                 onEnter()
             }
-        }
-
-        for ((tab, category) in emojiTabs) {
-            tab.setOnClickListener {
-                onKeyPressFeedback()
-                activeEmojiCategory = category
-                refreshEmojiGrid()
-            }
-        }
-
-        view.findViewById<TextView>(R.id.btnEmojiBack).setOnClickListener {
-            onKeyPressFeedback()
-            showKeyboardTray()
-        }
-
-        view.findViewById<ImageButton>(R.id.btnEmojiBackspace).setOnClickListener {
-            onKeyPressFeedback()
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         }
 
         btnQuickPasteChip.setOnClickListener {
@@ -763,6 +726,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun resetEditorTools() {
+        emojiPicker?.close()
         englishContext = ""
         mainHandler.removeCallbacksAndMessages(null)
         clipboardTracker.stop()
@@ -1591,6 +1555,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun toggleVoiceTyping() {
         if (!allowTools) return
+        if (emojiPanelOpen()) showKeyboardTray()
         dismissPredictions()
         if (isVoiceActive) {
             stopVoiceTyping(keepStatusBriefly = false)
@@ -1874,7 +1839,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
-        emojiPanel.visibility = View.GONE
+        if (emojiPanel.isVisible) emojiPicker?.close()
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         refreshTopBarState()
         refreshNumpadCalculator()
@@ -1894,7 +1859,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
-        emojiPanel.visibility = View.GONE
+        if (emojiPanel.isVisible) emojiPicker?.close()
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.accent_blue))
     }
 
@@ -1911,7 +1876,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         handwritingPanel.visibility = View.VISIBLE
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
-        emojiPanel.visibility = View.GONE
+        if (emojiPanel.isVisible) emojiPicker?.close()
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         updateLookupBoxUi()
         prepareHandwritingModel()
@@ -1919,36 +1884,60 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun showEmojiTray() {
+        if (!editorActive || editor.deviceLocked || passwordField) return
+        if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         dismissPredictions()
         if (rootView == null || !::emojiPanel.isInitialized) return
         if (composingBuffer.isNotEmpty()) commitRawComposing()
         isHandwritingActive = false
         quickPunctBar.visibility = View.GONE
         numpadCalcBar.visibility = View.GONE
-        activeEmojiCategory = if (prefs.recentEmojis.isNotEmpty()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
-        refreshEmojiGrid()
         keyboardRowsContainer.visibility = View.GONE
         toolsPanel.visibility = View.GONE
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
-        emojiPanel.visibility = View.VISIBLE
+        val picker = emojiPicker ?: createEmojiPicker().also { emojiPicker = it }
+        picker.open(allowTools, currentMode.takeIf { it.isChinese } ?: prefs.defaultChineseMode)
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
 
-    private fun refreshEmojiGrid() {
-        val list = EmojiData.emojisFor(activeEmojiCategory, prefs.recentEmojis)
-        emojiAdapter.submitList(list)
-        tvEmojiEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-        for ((tab, cat) in emojiTabs) {
-            if (cat == activeEmojiCategory) {
-                tab.setBackgroundResource(R.drawable.bg_toolbar_chip_active)
-            } else {
-                tab.background = null
+    private fun createEmojiPicker() = EmojiPicker(
+        emojiPanel, currentSkin, prefs, serviceScope, emojiCatalog,
+        lookup = { code, mode ->
+            if (!dbReady) emptyList() else withContext(Dispatchers.IO) {
+                val options = QueryOptions(inlineEnglishEnabled = false, enToZhEnabled = false, limit = 40)
+                engine.query(code, mode, options).map { it.text }.distinct()
             }
+        },
+        feedback = ::onKeyPressFeedback,
+        backToKeys = ::showKeyboardTray,
+        deleteInEditor = { if (editorActive && !passwordField) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
+        commit = { emoji ->
+            val ok = editorActive && !passwordField && !editor.deviceLocked &&
+                currentInputConnection?.commitText(emoji, 1) == true
+            if (ok && allowTools) prefs.recordEmoji(emoji)
+            ok
+        },
+    )
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && emojiPanelOpen()) {
+            if (event.repeatCount == 0) event.startTracking()
+            return true
         }
+        return super.onKeyDown(keyCode, event)
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking && !event.isCanceled &&
+            emojiPanelOpen() && emojiPicker?.back() == true
+        ) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun emojiPanelOpen() = ::emojiPanel.isInitialized && emojiPanel.isVisible
 
     private fun showCandidateGridTray() {
         if (rootView == null || !::keyboardRowsContainer.isInitialized) return
@@ -1959,7 +1948,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         handwritingPanel.visibility = View.GONE
         candidateGridOverlay.visibility = View.VISIBLE
         clipboardPanel.visibility = View.GONE
-        emojiPanel.visibility = View.GONE
+        if (emojiPanel.isVisible) emojiPicker?.close()
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
@@ -1979,7 +1968,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clipboardPanel.visibility = View.VISIBLE
         freshImageTime()?.let { dismissedImageTime = it }
         pictures.open()
-        emojiPanel.visibility = View.GONE
+        if (emojiPanel.isVisible) emojiPicker?.close()
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         refreshQuickPasteChip()
     }
@@ -2523,7 +2512,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             handwritingPanel.visibility = View.GONE
             candidateGridOverlay.visibility = View.GONE
             clipboardPanel.visibility = View.GONE
-            emojiPanel.visibility = View.GONE
+            if (emojiPanel.isVisible) emojiPicker?.close()
             btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.accent_blue))
         }
 
