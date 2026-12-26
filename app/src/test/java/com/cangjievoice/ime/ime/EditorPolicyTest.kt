@@ -7,6 +7,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorPolicyTest {
+    @Test fun smartInputOnlyRunsInOrdinaryProse() {
+        val normal = InputType.TYPE_CLASS_TEXT
+        assertTrue(EditorPolicy(normal, 0).allowSmartInput)
+        assertTrue(EditorPolicy(normal or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, 0).allowSmartInput)
+        for (type in listOf(0, InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE,
+            normal or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            normal or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            normal or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            normal or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            normal or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            normal or InputType.TYPE_TEXT_VARIATION_PERSON_NAME,
+            normal or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS,
+            normal or InputType.TYPE_TEXT_VARIATION_URI,
+            normal or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)) {
+            assertFalse(EditorPolicy(type, 0).allowSmartInput)
+        }
+        assertFalse(EditorPolicy(normal, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING).allowSmartInput)
+        assertFalse(EditorPolicy(normal, 0, deviceLocked = true).allowSmartInput)
+    }
+
     @Test fun lockedQuickReplyDisablesPrivateDataWithoutBlockingLocalConversion() {
         for (type in listOf(InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)) {

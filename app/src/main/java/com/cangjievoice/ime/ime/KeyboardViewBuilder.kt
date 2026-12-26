@@ -273,16 +273,16 @@ class KeyboardViewBuilder(
         r4.addView(createPunctuationKey(punctuation, weight = 0.95f) {
             callbacks.onShowQuickPunctuation(
                 if (punctuation == "@") listOf(",", "_", "-", "+", "@")
-                else listOf("，", "、", "；", "：", "（", "）", "「", "」")
+                else listOf("，", ",", "、", "；", "：", "（", "）", "「", "」")
             )
         })
         r4.addView(createSpacebar(spaceLabel, showSwipeArrows, weight = 4.6f))
         val periodText = if (showRadicals) "。" else "."
         r4.addView(createPunctuationKey(periodText, weight = 0.95f) {
             val list = if (showRadicals) {
-                listOf("。", "，", "？", "！", "、", "；", "：", "「", "」", "…")
+                listOf("。", ".", "，", "？", "?", "！", "!", "、", "「", "」", "…")
             } else {
-                listOf(".", ",", "?", "!", "'", "-", ":", ";", "/")
+                listOf(".", "。", ",", "?", "？", "!", "！", "'", "-", ":", ";", "/")
             }
             callbacks.onShowQuickPunctuation(list)
         })

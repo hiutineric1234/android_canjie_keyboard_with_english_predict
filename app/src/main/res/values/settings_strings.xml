@@ -81,4 +81,15 @@
     <string name="settings_mode_order">切換順序</string>
     <string name="settings_one_mode">只啟用 %1$s，無需滑動切換。</string>
     <string name="settings_keep_mode">請至少保留一個鍵盤。</string>
+    <string name="settings_smart_heading">智能輸入</string>
+    <string name="settings_hk">廣東話與中英混合聯想</string>
+    <string name="settings_hk_note">輸入「我聽日」可選「返工」或「放假」，開啟英文建議後，「幫我」可接「check」。</string>
+    <string name="settings_smart_punct">智能標點</string>
+    <string name="settings_smart_punct_note">按游標前的文字選用中英文標點，例如「你好。」和「Hello.」。長按逗號或句號可自行選擇。</string>
+    <string name="settings_adaptive">按選字習慣排序</string>
+    <string name="settings_adaptive_note">只在本機加密儲存點選候選字的次數，不記錄輸入內容。密碼和私人欄位不學習。關閉後暫停學習並保留記錄。</string>
+    <string name="settings_learning_clear">清除選字記錄</string>
+    <string name="settings_learning_confirm">清除所有選字次數並恢復預設排序？個人建議和剪貼簿會保留。</string>
+    <string name="settings_learning_cleared">已清除選字記錄</string>
+    <string name="settings_learning_failed">未能清除選字記錄，請重試</string>
 </resources>

@@ -20,6 +20,18 @@ The **release** build installs as **倉頡語音鍵盤 Online** (`com.cangjievoi
 - Voice typing uses Android’s speech provider, which may process audio over the network. Handwriting downloads a recognition model on first use. While strokes are waiting for recognition, Enter cannot submit the editor. In 查碼 mode the handwriting keys only affect the lookup. Backspace during a voice preview cancels dictation and removes that preview.
 - While Android’s lock screen is showing, the keyboard suppresses clipboard tools, saved suggestions, inline Autofill, voice and handwriting. Turning the screen off ends the current keyboard session.
 
+### Smart input (智能輸入)
+
+These three controls are available in every build.
+
+- **廣東話與中英混合聯想** is on by default. Try **我聽日 → 返工**, **幫我 → check → 下**, or **我想 → book → 位**. A selection from the Chinese 聯想 strip inserts only the suggestion, including any spaces inside an expression like “follow up”. Turn off English suggestions under **語言與輸入** to keep the Cantonese phrases without English suggestions. Turn off the Hong Kong switch for the original dictionary order.
+- **智能標點** is on by default. On the alphabet keyboard the six punctuation pairs **，。！？；：** and **,.!?;:** follow the nearest Chinese or Latin text on the current line. The keyboard checks up to 48 preceding UTF-16 units when you press the key. Numbers and recognized addresses use ASCII punctuation. Long-press comma or period to pick a literal symbol. The symbols page, calculator and voice punctuation have separate rules.
+- **按選字習慣排序** is off by default. Turn it on to promote frequently tapped candidates after two selections. Ranking preserves the first Chinese conversion used by Space, the original English spelling and the order of equally scored choices. It only learns from successful taps on eligible dictionary suggestions. Personal shortcuts, handwriting, automatic commits and Space do not add counts.
+
+Learning keeps up to 512 opaque option identifiers and counts in a separate encrypted app-private file excluded from backup. It never saves typed sentences, keystrokes, surrounding text or contact entries. Next-word counts use the original dictionary choices to distinguish suggestion groups. Turning learning off pauses both ranking and updates. Use **清除選字記錄** to erase the counts. This keeps personal suggestions and clipboard history intact. If the encrypted data is unavailable, the keyboard falls back to dictionary order.
+
+Smart input skips passwords, private fields, fields that disable suggestions, numeric fields, and dedicated name, postal address, email and URL inputs. Field identification depends on the receiving app.
+
 ### Personal suggestions (個人建議)
 
 In any build, open **個人建議** below the typing test. Enter an email address and tap **儲存**. Type two or more starting characters (for example **al** for **alex@example.com**) and tap the full address to replace just the typed prefix, with no added space. Matching ignores case. In Cangjie and Quick, the first Chinese candidate keeps its position and Space retains its usual behavior. English email fields have a dedicated **@** key.
@@ -61,7 +73,7 @@ The conversion works locally on the text returned by Android’s speech provider
   - **Cursor sensitivity**. Choose slow, normal (default), or fast in **空白鍵游標靈敏度**. The first movement keeps the unfinished text visible and dismisses suggestions. The keyboard sends left/right arrow events to the editor, so cursor movement follows the app’s support for arrow keys. No extra permissions are required.
 - The lower-left key on Chinese layouts opens **全部工具**. Hold it and choose a shortcut, or hold a tool in the grid to assign it. Restore the original **中/英切換** or reset to **全部工具** at any time in **版面與按鍵 → 自訂功能鍵**. Assignments are separate from toolbar pins. English Shift and spacebar gestures stay the same.
   - The grid follows the same privacy rules as the toolbar. When voice or handwriting is unavailable, the saved shortcut temporarily opens the available tools. If clipboard history is unavailable, the clipboard action is labeled **直接貼上** and asks the app to paste.
-- **Offline Chinese next-word suggestions (聯想)**. In Cangjie 3, Cangjie 5 or Quick, select `你` and tap `好`, then `嗎`. Tap × to dismiss, keep typing a new code, or press space to insert a space. The strip looks at up to four preceding characters. Swipe horizontally for up to 12 choices. It prefers longer matches and combines conversational phrases, spoken Cantonese transitions and dictionary completions. It respects Simplified output and skips passwords and fields that disable suggestions. No typing history is saved by the predictor.
+- **Offline Chinese next-word suggestions (聯想)**. In Cangjie 3, Cangjie 5 or Quick, select `你` and tap `好`, then `嗎`. Tap × to dismiss, keep typing a new code, or press space to insert a space. The base dictionary uses up to four preceding characters. With mixed suggestions enabled the strip can inspect up to 16 UTF-16 units to recognize an English phrase following Chinese. Swipe horizontally for up to 12 choices. It prefers longer matches and combines conversational phrases, spoken Cantonese transitions and dictionary completions. It respects Simplified output and skips passwords and fields that disable suggestions. No typing history is saved by the predictor.
 - **English spelling and next words**. In English mode, tap a ✓ suggestion to replace a typo such as `simlar` with `similar`. Space preserves the spelling you typed. After a space or word selection, tap a follow-up word such as `good → morning`. Up to three preceding words within 48 characters inform ranking. Context is temporary and never added to the dictionary. Follow-up predictions skip private, no-suggestions, email and URL fields.
 - **Inline English Prediction & `英→中` Hints**: Type English words right inside Cangjie/Quick mode with frequency-ranked suggestions and Traditional/Simplified Chinese equivalents showing Cangjie radical hints.
 - **Traditional ↔ Simplified (`繁 / 簡`)**: 1-tap top-bar toggle backed by an offline CC-CEDICT `trad_simp` table (`3,496` mappings).
@@ -75,8 +87,7 @@ The conversion works locally on the text returned by Android’s speech provider
   - Zero-IPC in-layout key preview bubble, in-place Shift/Caps Lock updates, 4 MB SQLite RAM cache.
 
 ## Pluggable Recommendation Algorithm
-Candidate ranking and merging live in a standalone, zero-Android-dependency Kotlin file so it is easy to iterate on or refine with an LLM:
-- `app/src/main/java/com/cangjievoice/ime/engine/RecommendationStrategy.kt`
+The baseline dictionary order comes from [RecommendationStrategy](app/src/main/java/com/cangjievoice/ime/engine/RecommendationStrategy.kt). The [Hong Kong phrase list](app/src/main/java/com/cangjievoice/ime/engine/HongKongPredictions.kt) adds 276 triggers with 1,123 ordered continuations. [AdaptiveRanking](app/src/main/java/com/cangjievoice/ime/learning/AdaptiveRanking.kt) runs separately, after dictionary selection and before personal shortcuts are displayed.
 
 ## Offline predictions
 

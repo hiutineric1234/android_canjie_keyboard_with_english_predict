@@ -321,6 +321,50 @@
             <LinearLayout style="@style/settings_card_body">
 
                 <TextView
+                    android:id="@+id/smartHeading"
+                    style="@style/settings_heading"
+                    android:text="@string/settings_smart_heading" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swHongKong"
+                    style="@style/settings_switch"
+                    android:text="@string/settings_hk" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_hk_note" />
+
+                <View style="@style/settings_divider" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swSmartPunctuation"
+                    style="@style/settings_switch"
+                    android:text="@string/settings_smart_punct" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_smart_punct_note" />
+
+                <View style="@style/settings_divider" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swAdaptive"
+                    style="@style/settings_switch"
+                    android:text="@string/settings_adaptive" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_adaptive_note" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clearLearning"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:text="@string/settings_learning_clear" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/settings_card">
+            <LinearLayout style="@style/settings_card_body">
+
+                <TextView
                     android:id="@+id/layoutHeading"
                     style="@style/settings_heading"
                     android:text="@string/settings_layout" />

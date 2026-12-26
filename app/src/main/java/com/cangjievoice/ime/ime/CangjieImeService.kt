@@ -65,6 +65,9 @@ import com.cangjievoice.ime.engine.ImeEngine
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.engine.QueryOptions
 import com.cangjievoice.ime.engine.PREDICTION_CONTEXT
+import com.cangjievoice.ime.engine.HK_PREDICTION_CONTEXT
+import com.cangjievoice.ime.learning.AdaptiveLearning
+import com.cangjievoice.ime.learning.RankedSuggestions
 import com.cangjievoice.ime.engine.ENGLISH_CONTEXT
 import com.cangjievoice.ime.handwriting.HandwritingCanvasView
 import com.cangjievoice.ime.handwriting.HandwritingRecognizer
@@ -101,6 +104,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var dataSource: AndroidSqliteDataSource
     private lateinit var engine: ImeEngine
     private lateinit var clipboardTracker: ClipboardTracker
+    private val learning by lazy { AdaptiveLearning.get(applicationContext) }
+    private var rankedSuggestions: RankedSuggestions? = null
+    private var stopObservingRanking: (() -> Unit)? = null
     private var stopObservingFunctionKey: (() -> Unit)? = null
     private var stopObservingClipboard: (() -> Unit)? = null
     private val pictures by lazy {
@@ -268,6 +274,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             }
         }
 
+        stopObservingRanking = prefs.observeRanking {
+            rankedSuggestions = null
+            if (editorActive) {
+                val seed = predictionSeed
+                dismissPredictions()
+                if (composingBuffer.isNotEmpty()) refreshCandidates()
+                else if (seed != null) requestPredictions(seed)
+            }
+        }
         stopObservingFunctionKey = prefs.observeFunctionKey {
             if (editorActive && ::keyboardBuilder.isInitialized) keyboardBuilder.refreshFunctionKey()
         }
@@ -809,6 +824,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         lastShiftTapMs = 0L
         turnedOffAutoCapAtMs = 0L
         composingBuffer.setLength(0)
+        rankedSuggestions = null
         currentCandidates = emptyList()
         currentPage = KeyboardPage.ALPHA
         if (rootView != null) {
@@ -859,6 +875,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         editorActive = false
         updateWindowProtection()
         currentEditorInfo = null
+        rankedSuggestions = null
         personal.stop()
         cancelToolDrag()
         queryJob?.cancel()
@@ -887,6 +904,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onDestroy() {
+        stopObservingRanking?.invoke()
         stopObservingFunctionKey?.invoke()
         stopObservingClipboard?.invoke()
         unregisterReceiver(screenOffReceiver)
@@ -1005,12 +1023,26 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshCandidates()
     }
 
-    override fun onSymbolKey(text: String) {
+    override fun onSymbolKey(text: String) = insertSymbol(text, literal = false)
+
+    private fun punctuationFor(symbol: String): String {
+        if (!SmartPunctuation.supports(symbol) || currentPage != KeyboardPage.ALPHA ||
+            !editorActive || !editor.allowSmartInput || hasSelection || !prefs.smartPunctuation ||
+            isDeviceLocked()) return symbol
+        val before = try {
+            currentInputConnection?.getTextBeforeCursor(SmartPunctuation.CONTEXT, 0)?.toString()
+        } catch (_: RuntimeException) {
+            null
+        }
+        return if (before.isNullOrEmpty()) symbol else SmartPunctuation.resolve(symbol, before)
+    }
+
+    private fun insertSymbol(symbol: String, literal: Boolean) {
         if (isVoiceActive) stopVoiceTyping(keepStatusBriefly = false)
         quickPunctBar.visibility = View.GONE
 
         dismissPredictions()
-        if (text == "*" && currentMode.isChinese && currentPage == KeyboardPage.ALPHA) {
+        if (symbol == "*" && currentMode.isChinese && currentPage == KeyboardPage.ALPHA) {
             composingBuffer.append('*')
             syncComposingToField()
             refreshCandidates()
@@ -1021,6 +1053,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             if (currentMode.isChinese) commitFirstOrRaw() else commitRawComposing()
             dismissPredictions()
         }
+        // Resolve after the current word is committed. A pending Cangjie code is Latin text.
+        val text = if (literal) symbol else punctuationFor(symbol)
         if (text == "=" && currentPage == KeyboardPage.NUMPAD && !privateField) {
             val match = evaluateTrailingCalc()
             if (match != null) {
@@ -1052,6 +1086,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             composingBuffer.deleteCharAt(composingBuffer.lastIndex)
             if (composingBuffer.isEmpty()) {
                 englishContext = ""
+                queryJob?.cancel()
+                rankedSuggestions = null
                 currentCandidates = emptyList()
                 currentInputConnection?.setComposingText("", 1)
                 stripCandidateAdapter.submitList(emptyList())
@@ -1279,7 +1315,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
                 setOnClickListener {
                     onKeyPressFeedback()
-                    onSymbolKey(sym)
+                    insertSymbol(sym, literal = true)
                     quickPunctBar.visibility = View.GONE
                 }
             }
@@ -1308,7 +1344,19 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshTopBarState()
     }
 
+    private fun learningGeneration(): Long? {
+        if (!editorActive || !editor.allowSmartInput || isHandwritingActive || hasSelection ||
+            !prefs.adaptiveSuggestions || isDeviceLocked()) return null
+        return learning.generation
+    }
+
+    private suspend fun rankSuggestions(
+        rows: List<Candidate>, mode: InputMode, composing: String?, generation: Long?,
+    ) = if (generation == null) RankedSuggestions(rows)
+        else learning.rank(rows, mode, composing, generation)
+
     private fun refreshCandidates() {
+        rankedSuggestions = null
         val raw = composingBuffer.toString()
         if (passwordField || raw.isEmpty() || !dbReady) {
             currentCandidates = emptyList()
@@ -1338,11 +1386,19 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         )
 
         queryJob?.cancel()
+        val generation = learningGeneration()
         queryJob = serviceScope.launch {
-            val results = withContext(Dispatchers.IO) {
+            val base = withContext(Dispatchers.IO) {
                 engine.query(rawInput = raw, mode = mode, options = options, beforeCursorText = before)
             }
-            if (currentMode != mode || composingBuffer.toString() != raw) return@launch
+            // Chinese Space always commits the dictionary's first result, even if a previous
+            // selection is still being encrypted. Never wait for the learning queue to enable it.
+            if (generation != null && mode.isChinese && currentMode == mode &&
+                editorActive && composingBuffer.toString() == raw) currentCandidates = base.take(1)
+            val batch = rankSuggestions(base, mode, raw, generation)
+            if (!editorActive || currentMode != mode || composingBuffer.toString() != raw) return@launch
+            rankedSuggestions = batch.takeIf { it.generation != null && it.generation == learningGeneration() }
+            val results = rankedSuggestions?.rows ?: base
             currentCandidates = results
             renderTypingStrip()
             if (mode == InputMode.ENGLISH) {
@@ -1376,7 +1432,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         refreshTopBarState()
     }
 
-    private fun commitCandidate(candidate: Candidate) {
+    private fun commitCandidate(candidate: Candidate, tapped: Boolean = true) {
         if (!editorActive || passwordField || isDeviceLocked()) return
         if (isHandwritingActive && (!allowTools || !handwritingCanvas.hasStrokes() ||
                 currentCandidates.none { it === candidate })) return
@@ -1400,8 +1456,12 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             clearHandwritingStroke()
             return
         }
+        val selected = if (tapped && !isHandwritingActive && !hasSelection) rankedSuggestions else null
         dismissPredictions()
         val committed = currentInputConnection?.commitText(text, 1) == true
+        if (committed && selected != null && selected.generation == learningGeneration()) {
+            learning.record(selected, candidate)
+        }
         if (isHandwritingActive) {
             if (committed) clearHandwritingStroke()
             return
@@ -1418,22 +1478,39 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun requestPredictions(seed: String) {
-        if (!editorActive || !dbReady || hasSelection || !editor.prose) return
-        val english = currentMode == InputMode.ENGLISH
-        val windowSize = if (english) ENGLISH_CONTEXT else PREDICTION_CONTEXT
+        if (!editorActive || !dbReady || hasSelection || !editor.prose || isDeviceLocked()) return
+        val mode = currentMode
+        val english = mode == InputMode.ENGLISH
+        val hongKong = !english && prefs.hongKongPredictions && editor.allowSmartInput
+        val includeEnglish = prefs.inlineEnglishEnabled
+        val windowSize = when {
+            english -> ENGLISH_CONTEXT
+            hongKong && includeEnglish -> HK_PREDICTION_CONTEXT
+            else -> PREDICTION_CONTEXT
+        }
+        val generation = learningGeneration()
         val connection = currentInputConnection ?: return
         val simplified = prefs.simplifiedOutputEnabled
         predictionSeed = seed
         predictionJob?.cancel()
         predictionJob = serviceScope.launch {
-            val results = withContext(Dispatchers.IO) {
-                val context = connection.getTextBeforeCursor(windowSize, 0)?.toString() ?: seed
+            val base = withContext(Dispatchers.IO) {
+                val context = try {
+                    connection.getTextBeforeCursor(windowSize, 0)?.toString() ?: seed
+                } catch (_: RuntimeException) {
+                    seed
+                }
                 when {
                     !context.endsWith(seed.takeLast(windowSize)) -> emptyList()
                     english -> engine.predictEnglish(context, limit = 12)
-                    else -> engine.predictNext(context, simplified, limit = 12)
+                    else -> engine.predictNext(context, simplified, limit = 12, hongKong = hongKong,
+                        includeEnglish = includeEnglish)
                 }
             }
+            val batch = rankSuggestions(base, mode, null, generation)
+            if (!editorActive || mode != currentMode || predictionSeed != seed || isDeviceLocked()) return@launch
+            rankedSuggestions = batch.takeIf { it.generation != null && it.generation == learningGeneration() }
+            val results = rankedSuggestions?.rows ?: base
             if (results.isEmpty()) {
                 dismissPredictions()
                 return@launch
@@ -1502,6 +1579,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         predictionJob?.cancel()
         predictionJob = null
         if (!showingPredictions) return
+        rankedSuggestions = null
         showingPredictions = false
         stripCandidateAdapter.submitList(emptyList())
         btnExpandCandidates.setImageResource(R.drawable.ic_expand)
@@ -1531,7 +1609,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
                 }
             }
             HandwritingAction.DELETE -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            HandwritingAction.CHOOSE -> top?.let(::commitCandidate)
+            HandwritingAction.CHOOSE -> top?.let { commitCandidate(it, tapped = false) }
             HandwritingAction.CHOOSE_AND_PUNCTUATE -> {
                 if (top != null && currentInputConnection?.commitText(top.text + suffix, 1) == true) {
                     clearHandwritingStroke()
@@ -1645,7 +1723,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private fun commitFirstOrRaw() {
         val first = currentCandidates.firstOrNull()
         if (first != null && currentMode.isChinese) {
-            commitCandidate(first)
+            commitCandidate(first, tapped = false)
         } else {
             val raw = composingBuffer.toString()
             val text = if (currentMode.isChinese) raw else "$raw "
@@ -1667,6 +1745,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun clearComposing() {
+        rankedSuggestions = null
         personal.cancel()
         englishContext = ""
         queryJob?.cancel()

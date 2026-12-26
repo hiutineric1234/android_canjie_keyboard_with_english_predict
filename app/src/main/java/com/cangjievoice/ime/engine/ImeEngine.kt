@@ -85,8 +85,13 @@ class ImeEngine(
 
     private val predictor = ChinesePredictor(dataSource, ::toSimplified)
 
-    fun predictNext(context: String, simplified: Boolean = false, limit: Int = 6): List<Candidate> =
-        predictor.predict(context, simplified, limit)
+    fun predictNext(
+        context: String,
+        simplified: Boolean = false,
+        limit: Int = 6,
+        hongKong: Boolean = true,
+        includeEnglish: Boolean = true,
+    ): List<Candidate> = predictor.predict(context, simplified, limit, hongKong, includeEnglish)
 
     fun query(
         rawInput: String,

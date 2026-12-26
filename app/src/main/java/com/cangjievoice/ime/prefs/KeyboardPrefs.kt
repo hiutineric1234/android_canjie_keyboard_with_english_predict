@@ -40,6 +40,26 @@ class KeyboardPrefs(context: Context) {
         get() = InputMode.fromId(prefs.getString(KEY_LAST_MODE, defaultChineseMode.id))
         set(value) = prefs.edit().putString(KEY_LAST_MODE, value.id).apply()
 
+    var hongKongPredictions: Boolean
+        get() = prefs.getBoolean(KEY_HK_PREDICTIONS, true)
+        set(value) = prefs.edit().putBoolean(KEY_HK_PREDICTIONS, value).apply()
+
+    var smartPunctuation: Boolean
+        get() = prefs.getBoolean(KEY_SMART_PUNCTUATION, true)
+        set(value) = prefs.edit().putBoolean(KEY_SMART_PUNCTUATION, value).apply()
+
+    var adaptiveSuggestions: Boolean
+        get() = prefs.getBoolean(KEY_ADAPTIVE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ADAPTIVE, value).apply()
+
+    internal fun observeRanking(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_HK_PREDICTIONS || key == KEY_ADAPTIVE || key == KEY_INLINE_EN) onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     var inlineEnglishEnabled: Boolean
         get() = prefs.getBoolean(KEY_INLINE_EN, true)
         set(value) = prefs.edit().putBoolean(KEY_INLINE_EN, value).apply()
@@ -236,6 +256,9 @@ class KeyboardPrefs(context: Context) {
         private const val PREFS_NAME = "cangjie_voice_prefs"
         private const val KEY_DEFAULT_ZH_MODE = "default_zh_mode"
         private const val KEY_LAST_MODE = "last_active_mode"
+        private const val KEY_HK_PREDICTIONS = "hong_kong_predictions"
+        private const val KEY_SMART_PUNCTUATION = "smart_punctuation"
+        private const val KEY_ADAPTIVE = "adaptive_suggestions"
         private const val KEY_INLINE_EN = "inline_english_enabled"
         private const val KEY_EN_TO_ZH = "en_to_zh_hints_enabled"
         private const val KEY_VOICE_LANG = "voice_language"

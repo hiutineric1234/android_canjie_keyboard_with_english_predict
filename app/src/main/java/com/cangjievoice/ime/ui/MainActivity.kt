@@ -25,6 +25,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.learning.AdaptiveLearning
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.cangjievoice.ime.emoji.EmojiAssets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +81,7 @@ class MainActivity : AppCompatActivity() {
 
         setupExpanded = savedInstanceState?.getBoolean(SETUP_EXPANDED) ?: false
         with(binding) {
-            listOf(settingsTitle, setupHeading, appearanceHeading, languageHeading, layoutHeading, voiceHeading)
+            listOf(settingsTitle, setupHeading, appearanceHeading, languageHeading, smartHeading, layoutHeading, voiceHeading)
                 .forEach { ViewCompat.setAccessibilityHeading(it, true) }
             onlineSettings.isVisible = !offlineBuild
             tvSubtitle.isVisible = offlineBuild
@@ -304,6 +306,35 @@ class MainActivity : AppCompatActivity() {
         }
 
         syncSwitchStates()
+        binding.swHongKong.setOnCheckedChangeListener { _, checked ->
+            prefs.hongKongPredictions = checked
+        }
+        binding.swSmartPunctuation.setOnCheckedChangeListener { _, checked ->
+            prefs.smartPunctuation = checked
+        }
+        binding.swAdaptive.setOnCheckedChangeListener { _, checked ->
+            if (prefs.adaptiveSuggestions != checked) {
+                if (!checked) AdaptiveLearning.get(this).pause()
+                prefs.adaptiveSuggestions = checked
+            }
+        }
+        binding.clearLearning.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.settings_learning_clear)
+                .setMessage(R.string.settings_learning_confirm)
+                .setNegativeButton(R.string.personal_cancel, null)
+                .setPositiveButton(R.string.settings_learning_clear) { _, _ ->
+                    binding.clearLearning.isEnabled = false
+                    // Deletion continues even when the user immediately leaves this screen.
+                    val deletion = AdaptiveLearning.get(this).clear()
+                    testScope.launch {
+                        val message = if (deletion.await()) R.string.settings_learning_cleared
+                            else R.string.settings_learning_failed
+                        binding.clearLearning.isEnabled = true
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
         binding.swInlineEnglish.setOnCheckedChangeListener { _, checked ->
             prefs.inlineEnglishEnabled = checked
             binding.swEnToZh.isEnabled = checked
@@ -347,6 +378,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncSwitchStates() {
+        binding.swHongKong.isChecked = prefs.hongKongPredictions
+        binding.swSmartPunctuation.isChecked = prefs.smartPunctuation
+        binding.swAdaptive.isChecked = prefs.adaptiveSuggestions
         binding.swInlineEnglish.isChecked = prefs.inlineEnglishEnabled
         binding.swEnToZh.isChecked = prefs.enToZhHintsEnabled
         binding.swEnToZh.isEnabled = prefs.inlineEnglishEnabled

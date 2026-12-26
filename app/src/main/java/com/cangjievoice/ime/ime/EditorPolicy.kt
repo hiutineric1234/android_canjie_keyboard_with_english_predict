@@ -22,6 +22,11 @@ internal class EditorPolicy(type: Int, options: Int, val deviceLocked: Boolean =
         variation != InputType.TYPE_TEXT_VARIATION_FILTER &&
         type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
 
+    // Only ordinary prose can participate in adaptive ranking or punctuation context reads.
+    val allowSmartInput = prose && variation !in setOf(
+        InputType.TYPE_TEXT_VARIATION_PERSON_NAME, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS,
+    )
+
     val email = address && variation != InputType.TYPE_TEXT_VARIATION_URI
     val allowPersonal = prose || (email && privacy == InputPrivacy.NORMAL &&
         type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0)

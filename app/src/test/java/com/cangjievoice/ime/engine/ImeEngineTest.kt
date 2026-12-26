@@ -135,11 +135,12 @@ class ImeEngineTest {
         for ((context, expected) in mapOf(
             "其實我想問下" to "你", "可唔可以" to "幫我", "食咗飯" to "未",
             "我哋一齊" to "去", "你食咗飯" to "未", "香港國際" to "機場",
-            "圖書" to "館", "天氣" to "預報", "手提" to "電話", "我想" to "問",
+            "圖書" to "館", "天氣" to "預報", "手提" to "電話", "我想" to "book",
             "佢話，返工" to "未", "打電" to "話",
         )) {
             assertEquals(context, expected, engine.predictNext(context).first().text)
         }
+        assertEquals("問", engine.predictNext("我想", hongKong = false).first().text)
         assertEquals("预报", engine.predictNext("天气", true).first().text)
         assertEquals("帮我", engine.predictNext("可唔可以", true).first().text)
     }
