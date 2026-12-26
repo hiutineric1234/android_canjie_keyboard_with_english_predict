@@ -15,6 +15,7 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.prefs.KeyboardPrefs
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadPoolExecutor
@@ -28,26 +29,34 @@ internal class PictureClipboardController(
 ) {
     private val app = context.applicationContext
     private val store by lazy { ClipboardPictures(app) }
+    private val keyboardPrefs by lazy { KeyboardPrefs(app) }
     private val prefs by lazy { app.getSharedPreferences("clip_picture_state", Context.MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
-    @Volatile private var current: Pair<Uri, Long?>? = null
+    @Volatile private var current: Pair<Uri, Long>? = null
     @Volatile private var generation = 0L
     private var opened = false
     private var captureFailed = false
-    var items: List<PictureItem> = emptyList()
-        private set
+    private var snapshot: List<PictureItem> = emptyList()
+    val items: List<PictureItem>
+        get() {
+            if (snapshot.isEmpty()) return snapshot
+            val now = System.currentTimeMillis()
+            val retention = keyboardPrefs.clipboardWindowAt(now)
+            return snapshot.filterNot { !it.isPinned && clipboardExpired(it.timestamp, now, retention) }
+        }
 
     fun reset() {
         generation++
         current = null
         opened = false
         captureFailed = false
-        items = emptyList()
+        snapshot = emptyList()
     }
 
     fun observe(uri: Uri?, timestamp: Long?) {
         if (!enabled()) return
-        if (uri == null || uri.authority == app.packageName + ".clipboard.pictures") {
+        // ClipboardTracker supplies a witnessed copy time on Android versions without timestamps.
+        if (uri == null || timestamp == null || uri.authority == app.packageName + ".clipboard.pictures") {
             current = null
             captureFailed = false
             return
@@ -61,9 +70,14 @@ internal class PictureClipboardController(
         imports.execute {
             if (!valid()) return@execute
             val success = try {
-                if (timestamp == null || prefs.getLong("last_import", -1L) != timestamp) {
-                    store.capture(uri, ::valid)
-                    if (timestamp != null) prefs.edit().putLong("last_import", timestamp).apply()
+                if (prefs.getLong("last_import", -1L) != timestamp) {
+                    val now = System.currentTimeMillis()
+                    val retention = keyboardPrefs.clipboardWindowAt(now)
+                    if (timestamp in 1..now && !clipboardExpired(timestamp, now, retention)) {
+                        store.capture(uri, timestamp, ::valid)
+                        ClipboardExpiry.reschedule(app)
+                    }
+                    prefs.edit().putLong("last_import", timestamp).apply()
                 }
                 true
             } catch (_: Exception) {
@@ -83,16 +97,29 @@ internal class PictureClipboardController(
         load()
     }
 
+    fun expireNow() {
+        if (!opened || !enabled()) return
+        val visible = items
+        if (visible.size != snapshot.size) {
+            snapshot = visible
+            changed()
+        }
+        load()
+    }
+
     fun pin(item: PictureItem) = load { store.togglePin(item.id) }
     fun delete(item: PictureItem) = load { store.delete(item.id) }
     fun clearUnpinned() = load { store.clearUnpinned() }
 
-    private fun load(change: () -> Unit = {}) {
+    private fun load(change: (() -> Unit)? = null) {
         if (!enabled()) return
         val session = generation
         worker.execute {
             val result = try {
-                change()
+                if (change != null) {
+                    change()
+                    ClipboardExpiry.reschedule(app)
+                }
                 store.items()
             } catch (_: Exception) {
                 null
@@ -100,7 +127,7 @@ internal class PictureClipboardController(
             handler.post {
                 if (session != generation || !enabled()) return@post
                 if (result != null) {
-                    items = result
+                    snapshot = result
                     changed()
                 } else message(R.string.clip_image_update_failed)
                 if (captureFailed) {

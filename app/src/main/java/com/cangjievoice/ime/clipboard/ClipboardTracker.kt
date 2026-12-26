@@ -20,6 +20,7 @@ class ClipboardTracker(
     private val prefs: KeyboardPrefs,
     private val onHistoryUpdated: () -> Unit = {},
 ) {
+    private val app = context.applicationContext
     private val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     private val storage = AndroidClipboardStorage(prefs)
     private val main = Handler(Looper.getMainLooper())
@@ -31,7 +32,13 @@ class ClipboardTracker(
     @Volatile private var listenerRegistered = false
     private var current: QuickPasteCandidate? = null
     private var consumed: Pair<Long, Long>? = null
-    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureCurrentClip() }
+    private var observedTime: Long? = null
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (active) {
+            observedTime = System.currentTimeMillis()
+            captureCurrentClip()
+        }
+    }
 
     fun start() {
         if (!prefs.clipboardEnabled) return
@@ -58,11 +65,12 @@ class ClipboardTracker(
         items = emptyList()
         imageUri = null
         imageTime = null
+        observedTime = null
         current = null
     }
 
-    fun currentImageUri(): Uri? = if (active) imageUri else null
-    fun currentImageTimestamp(): Long? = if (active) imageTime else null
+    fun currentImageUri(): Uri? = if (currentImageTimestamp() != null) imageUri else null
+    fun currentImageTimestamp(): Long? = imageTime?.takeIf { active && !expired(it) }
 
     fun captureCurrentClip() {
         if (!active) return
@@ -84,34 +92,38 @@ class ClipboardTracker(
         val cm = manager ?: return null
         val desc = cm.primaryClipDescription ?: return null
         val now = System.currentTimeMillis()
-        fun timestamp(description: ClipDescription): Long =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && description.timestamp > 0L)
-                description.timestamp else now
-        fun masked(description: ClipDescription) =
-            QuickPasteCandidate(ClipboardItem(-1L, "", timestamp(description)), true)
+        val retention = prefs.clipboardWindowAt(now)
+        fun timestamp(description: ClipDescription): Long? {
+            val systemTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp else 0L
+            val time = clipboardEventTime(systemTime, observedTime, now, prefs.clipboardRetention.millis) ?: return null
+            if (removed(time)) return null
+            if (clipboardExpired(time, now, retention)) {
+                // A later increase in retention must not revive the same system clip.
+                if (systemTime > 0) prefs.removedClipboardTimestamp = systemTime
+                return null
+            }
+            return time
+        }
+        fun masked(time: Long) = QuickPasteCandidate(ClipboardItem(-1L, "", time), true)
 
         // Check metadata before requesting any payload, then recheck the actual snapshot.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && removed(desc.timestamp)) return null
-        if (isSensitive(desc)) return masked(desc)
+        val initialTime = timestamp(desc) ?: return null
+        if (isSensitive(desc)) return masked(initialTime)
         val clip = cm.primaryClip ?: return null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && removed(clip.description.timestamp)) return null
-        if (isSensitive(clip.description)) return masked(clip.description)
+        val time = timestamp(clip.description) ?: return null
+        if (isSensitive(clip.description)) return masked(time)
         if (clip.itemCount != 1) return null
         val first = clip.getItemAt(0)
         if (clip.description.hasMimeType("image/*")) {
             imageUri = first.uri?.takeIf { it.scheme == "content" && !it.authority.isNullOrBlank() }
-            if (imageUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                imageTime = clip.description.timestamp.takeIf { it > 0 }
-            }
+            if (imageUri != null) imageTime = time
             return null
         }
         val value = first.text ?: return null
-        if (value.length > ClipboardHistoryStore.MAX_ITEM_LENGTH) return masked(clip.description)
+        if (value.length > ClipboardHistoryStore.MAX_ITEM_LENGTH) return masked(time)
         val text = value.toString()
         if (text.isBlank()) return null
-        if (ClipboardPolicy.looksLikeCode(text)) return masked(clip.description)
-        val time = timestamp(clip.description)
-        if (time > now) return null
+        if (ClipboardPolicy.looksLikeCode(text)) return masked(time)
         val existing = current?.item
         if (existing?.text == text && existing.timestamp == time) return current
         val saved = items.firstOrNull { it.text == text && it.timestamp == time }
@@ -119,13 +131,15 @@ class ClipboardTracker(
         // Only publish a preview once the vault has accepted this capture.
         val pending = QuickPasteCandidate(ClipboardItem(PENDING, text, time), false)
         updateHistory(captureTime = time) { store ->
-            val latest = store.latestItem()
-            if (latest?.text != text || latest.timestamp != time) store.add(text, time)
+            if (store.getAll().none { it.text == text && it.timestamp >= time }) store.add(text, time)
         }
         return pending
     }
 
     private fun removed(time: Long) = time > 0 && time == prefs.removedClipboardTimestamp
+
+    private fun expired(time: Long, nowMs: Long = System.currentTimeMillis()) =
+        clipboardExpired(time, nowMs, prefs.clipboardWindowAt(nowMs))
 
     private fun isSensitive(desc: ClipDescription): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -135,13 +149,33 @@ class ClipboardTracker(
         }
     }
 
-    fun getItems(): List<ClipboardItem> =
-        if (active) items else emptyList()
+    fun getItems(): List<ClipboardItem> {
+        if (!active) return emptyList()
+        val now = System.currentTimeMillis()
+        val retention = prefs.clipboardWindowAt(now)
+        return items.filterNot { it.expired(now, retention) }
+    }
+
+    /** Refresh an open panel, including when another worker already pruned the vault. */
+    fun expireNow() {
+        if (!active) return
+        pruneSnapshot()
+        updateHistory()
+    }
+
+    private fun pruneSnapshot() {
+        items = getItems()
+        if (current?.item?.let { expired(it.timestamp) } == true) current = null
+        if (imageTime?.let { expired(it) } == true) {
+            imageUri = null
+            imageTime = null
+        }
+    }
 
     // The panel follows the system clipboard even after the quick shortcut expires.
     fun maskedTimestamp(): Long? {
         if (!listenerRegistered || !prefs.clipboardEnabled) return null
-        return current?.takeIf { it.isSensitive }?.item?.timestamp
+        return current?.takeIf { it.isSensitive && !expired(it.item.timestamp) }?.item?.timestamp
     }
 
     fun canPasteMasked(expected: Long): Boolean {
@@ -160,7 +194,8 @@ class ClipboardTracker(
         if (!listenerRegistered || !prefs.clipboardEnabled) return null
         val candidate = current ?: return null
         val item = candidate.item
-        if (item.id == PENDING || consumed == (item.id to item.timestamp) || removed(item.timestamp)) return null
+        if (item.id == PENDING || consumed == (item.id to item.timestamp) ||
+            removed(item.timestamp) || expired(item.timestamp, nowMs)) return null
         return candidate.takeIf { ClipboardPolicy.fresh(item.timestamp, nowMs, it.isSensitive) }
     }
 
@@ -186,8 +221,7 @@ class ClipboardTracker(
         updateHistory { store ->
             // Resolve pin changes in worker order. A finish callback can arrive before
             // the next UI snapshot, so the worker also records the deletion.
-            if (store.removeAndCheckCurrent(id, timestamp) && timestamp != null &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (store.removeAndCheckCurrent(id, timestamp) && timestamp != null) {
                 prefs.removedClipboardTimestamp = timestamp
             }
         }
@@ -198,11 +232,11 @@ class ClipboardTracker(
         val editor = session
         worker.execute {
             // Explicit removals survive an editor change. Automatic imports do not.
-            fun allowed() = captureTime == null || (editor == session && active && !removed(captureTime))
+            fun allowed() = captureTime == null ||
+                (editor == session && active && !removed(captureTime) && !expired(captureTime))
             val snapshot = try {
                 val guarded = GuardedClipboardStorage(storage, ::allowed)
-                val vault = ClipboardVault(guarded) { create -> AndroidClipboardStorage.key(create) }
-                vault.update { store ->
+                updateStored(prefs, guarded, onChanged = { ClipboardExpiry.reschedule(app) }) { store ->
                     if (allowed()) change(store)
                 }
             } catch (_: Exception) {
@@ -219,23 +253,71 @@ class ClipboardTracker(
                     if (capture != null) {
                         val row = items.firstOrNull { it.timestamp == capture.timestamp && it.text == capture.text }
                         if (row != null) current = QuickPasteCandidate(row, false)
-                        else if (capture.id != PENDING) current = null
+                        else if (capture.id != PENDING || captureTime == capture.timestamp) current = null
                     }
                 } else if (capture?.id == PENDING) {
                     // Offer a direct system paste, without caching unprotected text.
                     current = QuickPasteCandidate(ClipboardItem(-1L, "", capture.timestamp), true)
                 }
+                // A queued UI callback may have crossed a deadline or a settings change.
+                pruneSnapshot()
                 onHistoryUpdated()
             }
         }
     }
 
-    private companion object {
-        const val PENDING = 0L
+    companion object {
+        private const val PENDING = 0L
 
         // Serialize writes across IME recreation; no Keystore or disk work runs on the UI thread.
-        val worker = Executors.newSingleThreadExecutor()
+        private val worker = Executors.newSingleThreadExecutor()
+
+        /** Blocking background cleanup. It never starts a listener or reads the system clipboard. */
+        fun expireStored(context: Context, nowMs: Long): Long = worker.submit<Long> {
+            val prefs = KeyboardPrefs(context.applicationContext)
+            val rows = updateStored(prefs, AndroidClipboardStorage(prefs), nowMs)
+            rows.asSequence().filterNot { it.isPinned }.minOfOrNull { it.timestamp } ?: Long.MAX_VALUE
+        }.get()
+
+        private fun updateStored(
+            prefs: KeyboardPrefs,
+            storage: ClipboardStorage,
+            nowMs: Long? = null,
+            onChanged: () -> Unit = {},
+            change: (ClipboardHistoryStore) -> Unit = {},
+        ): List<ClipboardItem> {
+            val vault = ClipboardVault(storage) { create -> AndroidClipboardStorage.key(create) }
+            var before = emptyList<ClipboardItem>()
+            var expiredTime = 0L
+            val rows = vault.update { store ->
+                before = store.getAll()
+                val now = nowMs ?: System.currentTimeMillis()
+                val retention = prefs.clipboardWindowAt(now)
+                store.updateWithExpiry(now, retention, change)
+                val latest = before.maxOfOrNull { it.timestamp }
+                if (latest != null && clipboardExpired(latest, now, retention)) expiredTime = latest
+            }
+            if (rows != before) {
+                // Remember only event metadata, never clipboard content, after a successful write.
+                if (expiredTime > prefs.removedClipboardTimestamp && rows.none { it.timestamp == expiredTime }) {
+                    prefs.removedClipboardTimestamp = expiredTime
+                }
+                onChanged()
+            }
+            return rows
+        }
     }
+}
+
+/** API 24–25 lack copy timestamps. With a timer, only import a witnessed change. */
+internal fun clipboardEventTime(
+    systemTime: Long,
+    observedTime: Long?,
+    nowMs: Long,
+    retentionMs: Long,
+): Long? {
+    val time = systemTime.takeIf { it > 0L } ?: observedTime ?: nowMs.takeIf { retentionMs == Long.MAX_VALUE }
+    return time?.takeIf { it in 1..nowMs }
 }
 
 /** A slow Keystore call may outlive the editor. Recheck just before persisting ciphertext. */

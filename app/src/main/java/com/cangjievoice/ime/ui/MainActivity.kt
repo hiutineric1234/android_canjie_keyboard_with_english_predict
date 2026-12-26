@@ -25,10 +25,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cangjievoice.ime.R
+import com.cangjievoice.ime.clipboard.ClipboardExpiry
 import com.cangjievoice.ime.databinding.ActivityMainBinding
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.ime.KeyboardSkin
 import com.cangjievoice.ime.offlineBuild
+import com.cangjievoice.ime.prefs.ClipboardRetention
 import com.cangjievoice.ime.prefs.KeyboardHeight
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import com.cangjievoice.ime.prefs.KeyboardStyle
@@ -227,6 +229,24 @@ class MainActivity : AppCompatActivity() {
                     getString(title)
                 }
             ) { prefs.defaultChineseVoice = it }
+            bindChoices(
+                binding.spClipboardRetention,
+                ClipboardRetention.entries,
+                prefs.clipboardRetention,
+                { retention ->
+                    getString(when (retention) {
+                        ClipboardRetention.FIFTEEN_MINUTES -> R.string.settings_clipboard_15_minutes
+                        ClipboardRetention.THIRTY_MINUTES -> R.string.settings_clipboard_30_minutes
+                        ClipboardRetention.ONE_HOUR -> R.string.settings_clipboard_hour
+                        ClipboardRetention.SIX_HOURS -> R.string.settings_clipboard_6_hours
+                        ClipboardRetention.ONE_DAY -> R.string.settings_clipboard_day
+                        ClipboardRetention.NEVER -> R.string.settings_clipboard_never
+                    })
+                }
+            ) { retention ->
+                prefs.clipboardRetention = retention
+                ClipboardExpiry.reschedule(applicationContext)
+            }
         }
 
         syncSwitchStates()
@@ -241,6 +261,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.swSimplifiedOutput.setOnCheckedChangeListener { _, checked ->
             prefs.simplifiedOutputEnabled = checked
+        }
+
+        binding.swSpokenPunctuation.setOnCheckedChangeListener { _, checked ->
+            prefs.spokenPunctuationEnabled = checked
         }
 
         binding.swClipboard.setOnCheckedChangeListener { _, checked ->
@@ -273,6 +297,7 @@ class MainActivity : AppCompatActivity() {
         binding.swEnToZh.isChecked = prefs.enToZhHintsEnabled
         binding.swEnToZh.isEnabled = prefs.inlineEnglishEnabled
         binding.swSimplifiedOutput.isChecked = prefs.simplifiedOutputEnabled
+        binding.swSpokenPunctuation.isChecked = prefs.spokenPunctuationEnabled
         binding.swClipboard.isChecked = prefs.clipboardEnabled
         binding.swKeyPreview.isChecked = prefs.keyPreviewEnabled
         binding.swNumberRow.isChecked = prefs.numberRowEnabled

@@ -398,6 +398,14 @@
                     android:id="@+id/spVoiceLang"
                     style="@style/settings_spinner" />
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swSpokenPunctuation"
+                    style="@style/settings_switch"
+                    android:text="@string/settings_spoken_punctuation" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_spoken_punctuation_note" />
+
                 <View style="@style/settings_divider" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -407,6 +415,17 @@
                 <TextView
                     style="@style/settings_note"
                     android:text="@string/settings_clipboard_note" />
+
+                <TextView
+                    style="@style/settings_label"
+                    android:labelFor="@id/spClipboardRetention"
+                    android:text="@string/settings_clipboard_retention" />
+                <Spinner
+                    android:id="@+id/spClipboardRetention"
+                    style="@style/settings_spinner" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_clipboard_retention_note" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

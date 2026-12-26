@@ -7,6 +7,60 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipboardHistoryStoreTest {
+    @Test fun expiryUsesCopyTimeAndLeavesPinsAlone() {
+        val hour = 3_600_000L
+        val store = ClipboardHistoryStore()
+        val pin = store.add("pin", 1L)!!
+        store.togglePin(pin.id)
+        val older = store.add("older", 10L)!!
+        val newer = store.add("newer", 11L)!!
+        store.expire(hour + 9L, hour)
+        assertEquals(listOf(pin.id, newer.id, older.id), store.getAll().map { it.id })
+        store.expire(hour + 10L, hour)
+        assertEquals(listOf(pin.id, newer.id), store.getAll().map { it.id })
+        val reopened = ClipboardHistoryStore.deserialize(store.serialize())
+        reopened.expire(hour + 11L, hour)
+        assertEquals(listOf(pin.copy(isPinned = true)), reopened.getAll())
+        reopened.updateWithExpiry(hour + 11L, hour) { assertTrue(it.togglePin(pin.id)) }
+        assertTrue(reopened.getAll().isEmpty())
+    }
+
+    @Test fun expiredItemsCannotBeRescuedByStaleTapsOrPendingImports() {
+        val store = ClipboardHistoryStore()
+        val older = store.add("older", 10L)!!
+        store.updateWithExpiry(110L, 100L) {
+            assertFalse(it.togglePin(older.id))
+            it.add("pending", 10L)
+        }
+        assertTrue(store.getAll().isEmpty())
+        assertFalse(clipboardExpired(0L, Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test fun recopyRefreshesOnlyThatEntryAndLongerRetentionCannotReviveDeletedRows() {
+        val store = ClipboardHistoryStore()
+        val first = store.add("recopied", 10L)!!
+        store.add("other", 20L)
+        val recopied = store.add("recopied", 30L)!!
+        assertEquals(first.id, recopied.id)
+        store.expire(120L, 100L)
+        assertEquals(listOf(recopied), store.getAll())
+        store.expire(Long.MAX_VALUE, Long.MAX_VALUE)
+        assertEquals(listOf(recopied), store.getAll())
+        store.expire(130L, 100L)
+        assertTrue(store.getAll().isEmpty())
+    }
+
+    @Test fun repeatedReadsCannotInventFreshCopyTimes() {
+        assertEquals(10L, clipboardEventTime(10L, 99L, 100L, 50L))
+        assertTrue(clipboardExpired(10L, 100L, 50L))
+        assertNull(clipboardEventTime(101L, null, 100L, 50L))
+        assertFalse(clipboardExpired(101L, 100L, 50L))
+        assertNull(clipboardEventTime(0L, null, 100L, 50L))
+        assertEquals(20L, clipboardEventTime(0L, 20L, 100L, 50L))
+        assertEquals(20L, clipboardEventTime(0L, 20L, 200L, 50L))
+        assertEquals(100L, clipboardEventTime(0L, null, 100L, Long.MAX_VALUE))
+    }
+
     @Test fun hideCommonVerificationCodes() {
         for (s in listOf("1234", "123 456", "１２３４-５６７８", "驗證碼為 245618", "Your OTP is 7246")) assertTrue(ClipboardPolicy.looksLikeCode(s))
         for (s in listOf("123", "abc1234", "123456789")) assertFalse(ClipboardPolicy.looksLikeCode(s))

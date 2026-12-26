@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Process
 import com.cangjievoice.ime.BuildConfig
+import com.cangjievoice.ime.prefs.KeyboardPrefs
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -30,17 +32,48 @@ internal data class PictureItem(
     val uri: Uri,
 )
 
+private fun rows(dir: File) = dir.listFiles().orEmpty()
+    .filter { PictureRecord.mime(it.name) != null && it.isFile }
+    .sortedByDescending { it.lastModified() }
+
+private fun removePicture(file: File, revoke: (String) -> Unit) {
+    if (file.exists()) check(file.delete())
+    revoke(file.name)
+}
+
+/** Each file holds both the encrypted original and preview. Never touch a capture in progress. */
+internal fun expireRecentPictures(
+    recent: File, nowMs: Long, retentionMs: Long, revoke: (String) -> Unit,
+): Long {
+    var oldest = Long.MAX_VALUE
+    for (file in rows(recent)) {
+        val copiedAt = file.lastModified()
+        if (clipboardExpired(copiedAt, nowMs, retentionMs)) removePicture(file, revoke)
+        else oldest = minOf(oldest, copiedAt)
+    }
+    return oldest
+}
+
 /** Import and history edits run on separate dispatchers. Only local mutations share a lock. */
 internal class ClipboardPictures(context: Context) {
     private val app = context.applicationContext
+    private val prefs = KeyboardPrefs(app)
     private val root get() = File(app.noBackupFilesDir, "clipboard-pictures-v1")
     private val pinned get() = File(root, "pinned")
     private val recent get() = File(root, "recent")
     private val authority = app.packageName + ".clipboard.pictures"
 
-    private fun rows(dir: File) = dir.listFiles().orEmpty()
-        .filter { PictureRecord.mime(it.name) != null && it.isFile }
-        .sortedByDescending { it.lastModified() }
+    fun expireStored(nowMs: Long): Long = synchronized(mutations) {
+        expireRecentPictures(recent, nowMs, prefs.clipboardWindowAt(nowMs), ::revoke)
+    }
+
+    private fun expired(copiedAt: Long): Boolean {
+        val now = System.currentTimeMillis()
+        return clipboardExpired(copiedAt, now, prefs.clipboardWindowAt(now))
+    }
+
+    private fun available(file: File) =
+        file.isFile && (file.parentFile == pinned || !expired(file.lastModified()))
 
     private fun locate(id: String): File {
         require(PictureRecord.mime(id) != null)
@@ -57,7 +90,10 @@ internal class ClipboardPictures(context: Context) {
 
     fun items(): List<PictureItem> {
         if (BuildConfig.BUILD_TYPE == "offline") return emptyList()
-        val files = rows(pinned).take(LIMIT) + rows(recent).take(LIMIT)
+        val files = synchronized(mutations) {
+            expireStored(System.currentTimeMillis())
+            rows(pinned).take(LIMIT) + rows(recent).take(LIMIT)
+        }
         if (files.isEmpty()) return emptyList()
         val cipher = try { codec() } catch (_: Exception) { return emptyList() }
         return files.mapNotNull { file ->
@@ -65,6 +101,7 @@ internal class ClipboardPictures(context: Context) {
                 val header = file.inputStream().use { cipher.read(it, file.name, file.length(), true) }
                 val thumbnail = BitmapFactory.decodeByteArray(header, DIGEST, header.size - DIGEST)
                     ?: return@mapNotNull null
+                if (!available(file)) return@mapNotNull null
                 PictureItem(file.name, file.lastModified(), file.parentFile == pinned,
                     thumbnail, requireNotNull(PictureRecord.mime(file.name)), publicUri(file.name))
             } catch (_: Exception) {
@@ -74,10 +111,11 @@ internal class ClipboardPictures(context: Context) {
         }
     }
 
-    fun capture(uri: Uri, valid: () -> Boolean) {
+    fun capture(uri: Uri, copiedAt: Long, valid: () -> Boolean) {
         check(BuildConfig.BUILD_TYPE != "offline")
+        check(!expired(copiedAt))
         val data = PictureSourceReader.read(valid) {
-            checkCurrent(uri)
+            checkCurrent(uri, copiedAt)
             val resolver = app.contentResolver
             val type = resolver.getType(uri)
             require(type == null || type.startsWith("image/"))
@@ -85,13 +123,16 @@ internal class ClipboardPictures(context: Context) {
         }
         try {
             check(valid())
-            checkCurrent(uri)
+            checkCurrent(uri, copiedAt)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
             val extension = requireNotNull(PictureRecord.extension(bounds.outMimeType))
             val sample = PictureRecord.sampleSize(bounds.outWidth, bounds.outHeight)
             val digest = MessageDigest.getInstance("SHA-256").digest(data)
-            val existing = rows(pinned) + rows(recent)
+            val existing = synchronized(mutations) {
+                expireStored(System.currentTimeMillis())
+                rows(pinned) + rows(recent)
+            }
             val cipher = codec(create = existing.isEmpty())
             for (file in existing) {
                 check(valid())
@@ -104,10 +145,13 @@ internal class ClipboardPictures(context: Context) {
                 if (header.size > DIGEST && header.copyOf(DIGEST).contentEquals(digest)) {
                     synchronized(mutations) {
                         val target = locate(file.name)
-                        check(valid())
-                        check(target.setLastModified(System.currentTimeMillis()))
+                        check(valid() && !expired(copiedAt))
+                        // A concurrent cleanup may have removed this duplicate during decryption.
+                        if (available(target)) {
+                            check(target.setLastModified(copiedAt))
+                            return
+                        }
                     }
-                    return
                 }
             }
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -119,7 +163,7 @@ internal class ClipboardPictures(context: Context) {
             } finally {
                 thumb.recycle()
             }
-            checkCurrent(uri)
+            checkCurrent(uri, copiedAt)
             check(recent.isDirectory || recent.mkdirs())
             val name = UUID.randomUUID().toString().replace("-", "") + "." + extension
             val tmp = File.createTempFile("capture", ".tmp", recent)
@@ -129,7 +173,8 @@ internal class ClipboardPictures(context: Context) {
                     it.fd.sync()
                 }
                 synchronized(mutations) {
-                    check(valid())
+                    check(valid() && !expired(copiedAt))
+                    check(tmp.setLastModified(copiedAt))
                     check(tmp.renameTo(File(recent, name)))
                     rows(recent).drop(LIMIT).forEach { delete(it.name) }
                 }
@@ -141,12 +186,16 @@ internal class ClipboardPictures(context: Context) {
         }
     }
 
-    private fun checkCurrent(uri: Uri) {
+    private fun checkCurrent(uri: Uri, copiedAt: Long) {
         require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
         require(uri.authority?.substringAfterLast('@') != authority)
         val manager = requireNotNull(app.getSystemService(ClipboardManager::class.java))
         val clip = requireNotNull(manager.primaryClip)
         val desc = clip.description
+        // Providers may reuse a URI for a newer copy while the old import is pending.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc.timestamp > 0) {
+            require(desc.timestamp == copiedAt)
+        }
         require(clip.itemCount == 1 && clip.getItemAt(0).uri == uri && desc.hasMimeType("image/*"))
         require(desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) != true)
         // Do not use a broad app permission to open a URI supplied by another app.
@@ -156,6 +205,8 @@ internal class ClipboardPictures(context: Context) {
 
     fun togglePin(id: String) = synchronized(mutations) {
         val source = locate(id)
+        // Pinning cannot rescue an expired entry. Unpinning restores the original deadline.
+        if (expired(source.lastModified())) return@synchronized removePicture(source, ::revoke)
         val dest = if (source.parentFile == pinned) recent else pinned
         if (dest == pinned) check(rows(pinned).size < LIMIT)
         check(dest.isDirectory || dest.mkdirs())
@@ -163,19 +214,25 @@ internal class ClipboardPictures(context: Context) {
         rows(recent).drop(LIMIT).forEach { delete(it.name) }
     }
 
-    fun delete(id: String) = synchronized(mutations) {
-        val file = locate(id)
-        if (file.exists()) check(file.delete())
+    private fun revoke(id: String) {
         app.revokeUriPermission(publicUri(id), Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
+    fun delete(id: String) = synchronized(mutations) { removePicture(locate(id), ::revoke) }
+
     fun clearUnpinned() = synchronized(mutations) {
-        rows(recent).forEach { delete(it.name) }
+        rows(recent).forEach { removePicture(it, ::revoke) }
     }
 
     internal fun original(name: String): ByteArray {
-        val file = locate(name)
-        return file.inputStream().use { codec().read(it, name, file.length(), false) }
+        // A content URI can outlive its UI entry if Android delays background cleanup.
+        val file = synchronized(mutations) { locate(name).also { check(available(it)) } }
+        val bytes = file.inputStream().use { codec().read(it, name, file.length(), false) }
+        if (!synchronized(mutations) { available(locate(name)) }) {
+            bytes.fill(0)
+            throw java.io.FileNotFoundException()
+        }
+        return bytes
     }
 
     private companion object {

@@ -27,6 +27,27 @@ class ClipboardVaultTest {
 
     private fun key() = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
+    @Test fun expiryPreservesPinsAndOnlyCommitsWhenNecessary() {
+        val storage = MemoryStorage()
+        val key = key()
+        val vault = ClipboardVault(storage) { key }
+        val original = vault.update {
+            it.togglePin(it.add("saved", 5L)!!.id)
+            it.add("temporary", 10L)
+        }
+        assertEquals(original, vault.update { it.expire(109L, 100L) })
+        assertEquals(1, storage.writes)
+        storage.failWrite = true
+        assertThrows(IllegalStateException::class.java) { vault.update { it.expire(110L, 100L) } }
+        assertEquals(original, vault.update())
+        storage.failWrite = false
+        val expected = original.filter { it.isPinned }
+        assertEquals(expected, vault.update { it.expire(110L, 100L) })
+        assertEquals(expected, ClipboardVault(storage) { key }.update { it.expire(111L, 100L) })
+        assertEquals(2, storage.writes)
+        assertNull(storage.old)
+    }
+
     @Test fun editorClosingDuringEncryptionCancelsThePendingCapture() {
         val storage = MemoryStorage()
         var active = true

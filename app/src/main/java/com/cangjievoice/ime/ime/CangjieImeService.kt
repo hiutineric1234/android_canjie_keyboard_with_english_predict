@@ -47,6 +47,8 @@ import com.cangjievoice.ime.R
 import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.clipboard.ClipboardAdapter
 import com.cangjievoice.ime.clipboard.PictureClipboardController
+import com.cangjievoice.ime.clipboard.ClipboardExpiry
+import com.cangjievoice.ime.clipboard.clipboardDelay
 import com.cangjievoice.ime.clipboard.ClipboardItem
 import com.cangjievoice.ime.clipboard.ClipboardPolicy
 import com.cangjievoice.ime.clipboard.ClipboardTracker
@@ -72,6 +74,7 @@ import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
 import com.cangjievoice.ime.prefs.ToolbarTool
 import com.cangjievoice.ime.ui.MainActivity
 import kotlin.math.hypot
+import com.cangjievoice.ime.voice.SpokenPunctuation
 import com.cangjievoice.ime.voice.VoiceConfig
 import com.cangjievoice.ime.voice.VoiceLanguage
 import com.cangjievoice.ime.voice.VoicePermissionActivity
@@ -94,6 +97,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private lateinit var dataSource: AndroidSqliteDataSource
     private lateinit var engine: ImeEngine
     private lateinit var clipboardTracker: ClipboardTracker
+    private var stopObservingClipboard: (() -> Unit)? = null
     private val pictures by lazy {
         PictureClipboardController(applicationContext, { allowClipboard }, ::refreshClipboardUi)
     }
@@ -233,6 +237,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
         )
         prefs = KeyboardPrefs(this)
+        ClipboardExpiry.reschedule(applicationContext)
         currentMode = prefs.lastActiveMode
         dataSource = AndroidSqliteDataSource(this)
         engine = ImeEngine(dataSource)
@@ -242,6 +247,23 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             mainHandler.post {
                 refreshClipboardUi()
                 refreshQuickPasteChip()
+            }
+        }
+
+        if (!offlineBuild) stopObservingClipboard = prefs.observeClipboardSettings {
+            if (editorActive) {
+                if (allowClipboard) {
+                    clipboardTracker.start()
+                    clipboardTracker.expireNow()
+                    pictures.expireNow()
+                } else {
+                    clipboardTracker.stop()
+                    pictures.reset()
+                    if (::clipboardPanel.isInitialized && clipboardPanel.visibility == View.VISIBLE) showKeyboardTray()
+                }
+                refreshClipboardUi()
+                refreshQuickPasteChip()
+                refreshTopBarState()
             }
         }
 
@@ -887,6 +909,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     override fun onDestroy() {
+        stopObservingClipboard?.invoke()
         unregisterReceiver(screenOffReceiver)
         editorActive = false
         personal.stop()
@@ -1378,6 +1401,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         hasSelection = newSelStart != newSelEnd
+        if (isVoiceActive && voicePartialText.isNotEmpty() &&
+            (hasSelection || (candidatesEnd >= 0 && newSelEnd != candidatesEnd))
+        ) {
+            // Keep the preview where it is. Clearing or committing it here could replace a selection.
+            voicePartialText = ""
+            stopVoiceTyping(keepStatusBriefly = false)
+            currentInputConnection?.finishComposingText()
+            return
+        }
         // setComposingText(..., 1) leaves the caret at the end. A tap inside
         // the word, a range selection or an editor ending composition breaks that contract.
         if (composingBuffer.isNotEmpty() &&
@@ -1680,10 +1712,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun maybeConvertVoiceText(text: String): String {
+        val formatted = SpokenPunctuation.format(text, activeVoiceLang, prefs.spokenPunctuationEnabled)
         return if (prefs.simplifiedOutputEnabled && activeVoiceLang != VoiceLanguage.ENGLISH_US && dbReady) {
-            engine.toSimplified(text)
+            engine.toSimplified(formatted)
         } else {
-            text
+            formatted
         }
     }
 
@@ -1722,6 +1755,11 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun pasteClipboardItem(item: ClipboardItem) {
         if (!allowClipboard) return
+        if (clipboardTracker.getItems().none { it.id == item.id && it.timestamp == item.timestamp }) {
+            refreshClipboardUi()
+            refreshQuickPasteChip()
+            return
+        }
         if (composingBuffer.isNotEmpty()) {
             commitRawComposing()
         }
@@ -1731,7 +1769,17 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         showKeyboardTray()
     }
 
+    private val expireHistory = Runnable {
+        if (allowClipboard) {
+            clipboardTracker.expireNow()
+            pictures.expireNow()
+            refreshClipboardUi()
+            refreshQuickPasteChip()
+        }
+    }
+
     private fun refreshClipboardUi() {
+        mainHandler.removeCallbacks(expireHistory)
         if (rootView == null || !::clipboardAdapter.isInitialized || !::tvClipboardEmpty.isInitialized) return
         val masked = if (allowClipboard) clipboardTracker.maskedTimestamp() else null
         btnMaskedClip.tag = masked
@@ -1742,6 +1790,15 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             pictures.items
         } else emptyList()
         clipboardAdapter.submitList(items, images)
+        // Update a panel that stays open, even if Android delays background jobs.
+        val oldest = minOf(
+            items.filterNot { it.isPinned }.minOfOrNull { it.timestamp } ?: Long.MAX_VALUE,
+            images.filterNot { it.isPinned }.minOfOrNull { it.timestamp } ?: Long.MAX_VALUE,
+            masked ?: Long.MAX_VALUE,
+        )
+        clipboardDelay(oldest, System.currentTimeMillis(), prefs.clipboardRetention.millis)?.let {
+            mainHandler.postDelayed(expireHistory, it)
+        }
         val needsHint = images.any { !pictures.canPaste(it, currentEditorInfo) }
         rootView?.findViewById<TextView>(R.id.tvPictureHint)?.visibility =
             if (needsHint) View.VISIBLE else View.GONE

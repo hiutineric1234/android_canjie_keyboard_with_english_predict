@@ -1,6 +1,7 @@
 package com.cangjievoice.ime.prefs
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.voice.VoiceLanguage
 
@@ -60,6 +61,10 @@ class KeyboardPrefs(context: Context) {
             prefs.edit().putString(KEY_DEFAULT_ZH_VOICE, zh.tag).apply()
         }
 
+    var spokenPunctuationEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SPOKEN_PUNCTUATION, true)
+        set(value) = prefs.edit().putBoolean(KEY_SPOKEN_PUNCTUATION, value).apply()
+
     var roundedFontEnabled: Boolean
         get() = prefs.getBoolean("keyboard_font_rounded", true)
         set(value) = prefs.edit().putBoolean("keyboard_font_rounded", value).apply()
@@ -106,6 +111,32 @@ class KeyboardPrefs(context: Context) {
     var clipboardEnabled: Boolean
         get() = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_CLIPBOARD_ENABLED, value).apply()
+
+    var clipboardRetention: ClipboardRetention
+        get() {
+            val millis = prefs.getLong(KEY_CLIPBOARD_RETENTION_MS, ClipboardRetention.ONE_HOUR.millis)
+            return ClipboardRetention.entries.firstOrNull { it.millis == millis } ?: ClipboardRetention.ONE_HOUR
+        }
+        set(value) {
+            val old = clipboardRetention
+            if (old == value) return
+            val cutoff = clipboardCutoff(clipboardCutoffMs, System.currentTimeMillis(), old.millis, value.millis)
+            prefs.edit().putLong(KEY_CLIPBOARD_CUTOFF_MS, cutoff)
+                .putLong(KEY_CLIPBOARD_RETENTION_MS, value.millis).apply()
+        }
+
+    internal val clipboardCutoffMs get() = prefs.getLong(KEY_CLIPBOARD_CUTOFF_MS, 0L)
+
+    internal fun clipboardWindowAt(now: Long) =
+        clipboardWindow(now, clipboardRetention.millis, clipboardCutoffMs)
+
+    internal fun observeClipboardSettings(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_CLIPBOARD_RETENTION_MS || key == KEY_CLIPBOARD_ENABLED) onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     var enabledModes: List<InputMode>
         get() = EnabledModesHelper.parse(prefs.getString(KEY_ENABLED_MODES, null))
@@ -173,6 +204,7 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_INLINE_EN = "inline_english_enabled"
         private const val KEY_EN_TO_ZH = "en_to_zh_hints_enabled"
         private const val KEY_VOICE_LANG = "voice_language"
+        private const val KEY_SPOKEN_PUNCTUATION = "spoken_punctuation"
         private const val KEY_DEFAULT_ZH_VOICE = "default_zh_voice"
         private const val KEY_HAPTIC = "haptic_feedback"
         private const val KEY_AUTO_CAP = "auto_capitalize"
@@ -184,6 +216,8 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_SIMPLE_LAYOUT = "simple_layout_enabled"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_CLIPBOARD_ENABLED = "clipboard_enabled"
+        private const val KEY_CLIPBOARD_CUTOFF_MS = "clipboard_cutoff_ms"
+        private const val KEY_CLIPBOARD_RETENTION_MS = "clipboard_retention_ms"
         private const val KEY_ENABLED_MODES = "enabled_modes"
         private const val KEY_TOOLBAR_PINNED = "toolbar_pinned_tools"
         private const val KEY_TOOLBAR_FOLDER = "toolbar_folder_tools"

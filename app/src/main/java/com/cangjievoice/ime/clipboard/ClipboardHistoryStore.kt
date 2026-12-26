@@ -7,6 +7,13 @@ data class ClipboardItem(
     val isPinned: Boolean = false,
 )
 
+/** Times use the original copy event, so reopening the keyboard never renews a clip. */
+internal fun clipboardExpired(timestamp: Long, nowMs: Long, retentionMs: Long): Boolean =
+    retentionMs != Long.MAX_VALUE && timestamp <= nowMs - retentionMs
+
+internal fun ClipboardItem.expired(nowMs: Long, retentionMs: Long): Boolean =
+    !isPinned && clipboardExpired(timestamp, nowMs, retentionMs)
+
 /**
  * Pure-Kotlin clipboard history manager (no Android dependencies so it is directly unit-testable).
  * Keeps pinned items indefinitely and trims unpinned items to [maxUnpinned].
@@ -25,6 +32,21 @@ class ClipboardHistoryStore(
     }
 
     fun getAll(): List<ClipboardItem> = items.toList()
+
+    fun expire(nowMs: Long, retentionMs: Long) {
+        items.removeAll { it.expired(nowMs, retentionMs) }
+    }
+
+    /** A stale tap cannot rescue an expired entry. An old pin expires on unpin in the same write. */
+    internal fun updateWithExpiry(
+        nowMs: Long,
+        retentionMs: Long,
+        change: (ClipboardHistoryStore) -> Unit,
+    ) {
+        expire(nowMs, retentionMs)
+        change(this)
+        expire(nowMs, retentionMs)
+    }
 
     /**
      * Inserts [rawText] into the history.
