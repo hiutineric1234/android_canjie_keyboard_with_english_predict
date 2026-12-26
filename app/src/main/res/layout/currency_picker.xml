@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="41dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/back"
+            android:layout_width="39dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/tools_back"
+            android:src="@drawable/ic_back"
+            app:tint="@color/text_primary" />
+
+        <FrameLayout
+            android:id="@+id/searchBox"
+            android:layout_width="0dp"
+            android:layout_height="35dp"
+            android:layout_weight="1">
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/query"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                app:drawableStartCompat="@drawable/ic_emoji_search"
+                android:drawablePadding="7dp"
+                android:ellipsize="start"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="10dp"
+                android:saveEnabled="false"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/clearQuery"
+                android:layout_width="38dp"
+                android:layout_height="match_parent"
+                android:layout_gravity="end"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/emoji_clear"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="@color/text_primary" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/selection"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+        <TextView
+            android:id="@+id/switchLanguage"
+            android:layout_width="48dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="5dp"
+            android:contentDescription="@string/emoji_languages"
+            android:gravity="center"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/expandResults"
+            android:layout_width="38dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/emoji_show_grid"
+            android:src="@drawable/ic_expand"
+            android:visibility="gone"
+            app:tint="@color/text_primary" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/currencies"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:saveEnabled="false"
+            android:scrollbars="vertical" />
+        <TextView
+            android:id="@+id/noMatches"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="@string/currency_no_matches"
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/candidateScroll"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+        <LinearLayout
+            android:id="@+id/choices"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+    <LinearLayout
+        android:id="@+id/searchKeys"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:orientation="vertical"
+        android:visibility="gone" />
+</LinearLayout>

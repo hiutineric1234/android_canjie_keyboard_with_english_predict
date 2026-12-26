@@ -27,10 +27,7 @@ internal data class RateTable(val date: String, private val units: Map<String, B
     fun encode(): String = date + "|" + codes.joinToString("|") { it + "=" + units.getValue(it).toPlainString() }
 
     companion object {
-        val codes = listOf(
-            "USD", "HKD", "CNY", "JPY", "EUR", "GBP", "AUD", "CAD",
-            "SGD", "KRW", "THB", "NZD", "TRY", "CHF", "MYR", "PHP",
-        )
+        val codes = CurrencyCatalog.codes
         private val datePattern = Regex("""20[0-9]{2}-[0-9]{2}-[0-9]{2}""")
         private val ratePattern = Regex("""(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,8})?""")
         private fun utcFormat() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
@@ -46,6 +43,10 @@ internal data class RateTable(val date: String, private val units: Map<String, B
             "EUR" to "1", "GBP" to "0.83718", "AUD" to "1.6412", "CAD" to "1.5362",
             "SGD" to "1.3894", "KRW" to "1427.52", "THB" to "36.267", "NZD" to "1.9855",
             "TRY" to "55.1905", "CHF" to "0.9249", "MYR" to "4.4481", "PHP" to "68.560",
+            "CZK" to "24.493", "DKK" to "7.4748", "HUF" to "365.58", "PLN" to "4.4243",
+            "RON" to "5.3489", "SEK" to "11.2380", "ISK" to "135.80", "NOK" to "10.6640",
+            "BRL" to "6.0418", "IDR" to "19709.66", "ILS" to "3.5323", "INR" to "99.3505",
+            "MXN" to "21.3220", "ZAR" to "18.9841",
         ).mapValues { BigDecimal(it.value) })
 
         fun parseRate(raw: String): BigDecimal {
@@ -54,7 +55,9 @@ internal data class RateTable(val date: String, private val units: Map<String, B
         }
 
         fun cached(raw: String?, today: String = utcToday()): RateTable {
-            if (raw == null || raw.length > 512) return bundled
+            // Each field is at most "|XXX=12345678.12345678". A shorter legacy table
+            // must fall back as a whole so all conversions refer to the same date.
+            if (raw == null || raw.length > 10 + codes.size * 22) return bundled
             return try {
                 val fields = raw.split('|')
                 require(fields.size == codes.size + 1 && fields.first() in bundled.date..today)

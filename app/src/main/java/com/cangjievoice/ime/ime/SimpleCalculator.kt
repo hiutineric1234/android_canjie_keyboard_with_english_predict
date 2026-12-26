@@ -87,11 +87,13 @@ internal object SimpleCalculator {
         return false
     }
 
+    /** Evaluate the entire keypad expression, without editor suffix extraction or display rounding. */
+    fun calculate(expr: String): BigDecimal = Parser(expr, MathContext.DECIMAL128).parse()
+
     private fun evaluate(expr: String): BigDecimal? {
         return try {
-            val parser = Parser(expr.filter { it != ' ' })
-            val result = parser.parseExpression()
-            if (parser.isAtEnd()) result else null
+            // Preserve the regular calculator's eight-place division behaviour.
+            Parser(expr.filter { it != ' ' }, MathContext.DECIMAL64, divisionScale = 8).parse()
         } catch (_: Exception) {
             null
         }
@@ -114,24 +116,33 @@ internal object SimpleCalculator {
         }
     }
 
-    private class Parser(private val s: String) {
+    private class Parser(
+        private val s: String,
+        private val precision: MathContext,
+        private val divisionScale: Int? = null,
+    ) {
         private var pos = 0
 
-        fun isAtEnd(): Boolean = pos >= s.length
+        fun parse(): BigDecimal {
+            require(s.length in 1..MAX_EXPRESSION_LENGTH)
+            val result = parseExpression()
+            require(pos == s.length)
+            return result
+        }
 
         private fun peek(): Char? = if (pos < s.length) s[pos] else null
 
-        fun parseExpression(): BigDecimal {
+        private fun parseExpression(): BigDecimal {
             var left = parseTerm()
             while (true) {
                 when (peek()) {
                     '+' -> {
                         pos++
-                        left = left.add(parseTerm(), MathContext.DECIMAL64)
+                        left = left.add(parseTerm(), precision)
                     }
                     '-' -> {
                         pos++
-                        left = left.subtract(parseTerm(), MathContext.DECIMAL64)
+                        left = left.subtract(parseTerm(), precision)
                     }
                     else -> return left
                 }
@@ -144,7 +155,7 @@ internal object SimpleCalculator {
                 when (peek()) {
                     '*', '×' -> {
                         pos++
-                        left = left.multiply(parseFactor(), MathContext.DECIMAL64)
+                        left = left.multiply(parseFactor(), precision)
                     }
                     '/', '÷' -> {
                         pos++
@@ -152,7 +163,8 @@ internal object SimpleCalculator {
                         if (right.compareTo(BigDecimal.ZERO) == 0) {
                             throw ArithmeticException("Division by zero")
                         }
-                        left = left.divide(right, 8, RoundingMode.HALF_UP)
+                        left = if (divisionScale == null) left.divide(right, precision)
+                        else left.divide(right, divisionScale, RoundingMode.HALF_UP)
                     }
                     else -> return left
                 }
@@ -197,7 +209,7 @@ internal object SimpleCalculator {
             if (start == pos || (pos - start == 1 && s[start] == '.')) {
                 throw IllegalArgumentException("Expected number")
             }
-            return BigDecimal(s.substring(start, pos), MathContext.DECIMAL64)
+            return BigDecimal(s.substring(start, pos), precision)
         }
     }
 }

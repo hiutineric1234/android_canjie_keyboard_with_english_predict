@@ -6,6 +6,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.currency.CurrencyRates
+import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.offlineBuild
 import com.cangjievoice.ime.personal.PersonalStore
 import com.cangjievoice.ime.prefs.KeyboardPrefs
@@ -23,6 +24,8 @@ internal class UtilityPanel(
     private val skin: KeyboardSkin,
     private val prefs: KeyboardPrefs,
     private val scope: CoroutineScope,
+    private val searchMode: () -> InputMode,
+    private val lookup: suspend (String, InputMode) -> List<String>,
     private val allowed: (ToolbarTool) -> Boolean,
     private val ordinary: () -> Boolean,
     private val feedback: () -> Unit,
@@ -31,6 +34,7 @@ internal class UtilityPanel(
     private val manage: () -> Unit,
     private val protect: () -> Unit,
 ) {
+    private val header = host.findViewById<View>(R.id.utilityHeader)
     private val title = host.findViewById<TextView>(R.id.utilityTitle)
     private val note = host.findViewById<TextView>(R.id.utilityNote)
     private val action = host.findViewById<TextView>(R.id.utilityAction)
@@ -39,7 +43,7 @@ internal class UtilityPanel(
     private val app = host.context.applicationContext
     private val rates by lazy { CurrencyRates(app) }
     private var task: Job? = null
-    private var pad: CurrencyPad? = null
+    private var picker: CurrencyPicker? = null
     private var generation = 0L
     var active: ToolbarTool? = null
         private set
@@ -55,7 +59,10 @@ internal class UtilityPanel(
     }
 
     fun back() {
-        if (pad?.back() == true) return
+        if (picker != null) {
+            closePicker()
+            return
+        }
         if (showingPersonal && allowed(ToolbarTool.PHRASES)) open(ToolbarTool.PHRASES)
         else exit()
     }
@@ -66,7 +73,7 @@ internal class UtilityPanel(
         task?.cancel()
         task = null
         active = null
-        pad = null
+        closePicker()
         host.visibility = View.GONE
         body.removeAllViews()
         note.text = ""
@@ -127,16 +134,36 @@ internal class UtilityPanel(
             }
             ToolbarTool.CURRENCY -> {
                 val table = rates.current()
-                val converter = CurrencyPad(body, skin, table, { valid(expected) }, feedback) { value ->
-                    if (valid(expected) && insert(value)) exit()
-                }
-                pad = converter
+                val converter = CurrencyPad(
+                    body, skin, table, { valid(expected) && picker == null }, feedback,
+                    pick = { code, source, select -> openPicker(expected, code, source, select) },
+                    insert = { value -> if (valid(expected) && insert(value)) exit() },
+                )
                 converter.show()
                 note.text = app.getString(R.string.tools_rates_date, table.date)
                 if (!offlineBuild && ordinary()) button("更新") { refreshRates(expected, converter) }
             }
             else -> error("Unsupported utility")
         }
+    }
+
+    private fun openPicker(expected: Long, code: String, source: Boolean, select: (String) -> Unit) {
+        header.visibility = View.GONE
+        body.visibility = View.GONE
+        picker = CurrencyPicker(
+            host, skin, code, source, searchMode(), scope, lookup,
+            valid = { valid(expected) }, feedback = feedback, back = ::closePicker,
+        ) { choice ->
+            closePicker()
+            select(choice)
+        }
+    }
+
+    private fun closePicker() {
+        picker?.close() ?: return
+        picker = null
+        header.visibility = View.VISIBLE
+        body.visibility = View.VISIBLE
     }
 
     private fun personalPhrases() {

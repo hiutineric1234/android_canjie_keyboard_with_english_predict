@@ -1,10 +1,10 @@
-package com.cangjievoice.ime.emoji
+package com.cangjievoice.ime.ime
 
 import com.cangjievoice.ime.engine.CangjieRadicals
 import com.cangjievoice.ime.engine.InputMode
 
-/** The emoji search editor is deliberately independent of the host InputConnection. */
-internal class EmojiSearch {
+/** Search input is local to one picker and independent of the host InputConnection. */
+internal class PanelQuery {
     var text = ""
         private set
     var code = ""

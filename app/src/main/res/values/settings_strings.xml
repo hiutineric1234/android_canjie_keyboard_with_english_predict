@@ -98,5 +98,9 @@
     <string name="tools_rates_ok">已取得歐洲央行 %1$s 的參考匯率</string>
     <string name="tools_currency_selector">%1$s ▾</string>
     <string name="tools_currency_insert">插入 %1$s</string>
+    <string name="currency_search">搜尋貨幣代碼或名稱</string>
+    <string name="currency_no_matches">找不到相符的貨幣，試試其他代碼或名稱</string>
+    <string name="currency_from">來源 %1$s</string>
+    <string name="currency_to">目標 %1$s</string>
     <string name="tools_empty_phrases">尚未儲存常用語\n請到「個人建議」新增文字捷徑</string>
 </resources>

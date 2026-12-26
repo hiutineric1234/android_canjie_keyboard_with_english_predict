@@ -1,12 +1,12 @@
-package com.cangjievoice.ime.emoji
+package com.cangjievoice.ime.ime
 
 import com.cangjievoice.ime.engine.InputMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class EmojiSearchTest {
+class PanelQueryTest {
     @Test fun englishSearchAcceptsWordsAndOnlyOneSpace() {
-        val search = EmojiSearch()
+        val search = PanelQuery()
         search.accept(null)
         "hong".forEach { search.type(it, InputMode.CANGJIE_3) }
         repeat(3) { search.accept(null) }
@@ -18,7 +18,7 @@ class EmojiSearchTest {
     }
 
     @Test fun cangjieChoiceKeepsUnfinishedCodesSeparateFromSearchText() {
-        val search = EmojiSearch()
+        val search = PanelQuery()
         search.toggleLanguage()
         search.type('p', InputMode.CANGJIE_3)
         assertEquals("心", search.display)
@@ -35,7 +35,7 @@ class EmojiSearchTest {
     }
 
     @Test fun codeLengthFollowsTheLayoutAndSwitchingDiscardsIncompleteCodes() {
-        val search = EmojiSearch()
+        val search = PanelQuery()
         search.toggleLanguage()
         "abcdefff".forEach { search.type(it, InputMode.QUICK) }
         assertEquals("ab", search.code)
@@ -44,5 +44,20 @@ class EmojiSearchTest {
         assertEquals("abcde", search.code)
         search.toggleLanguage()
         assertEquals("", search.display)
+    }
+
+    @Test fun pickerQueriesAreIndependentAndSwitchingKeepsOnlyAcceptedText() {
+        val first = PanelQuery()
+        val second = PanelQuery()
+        "try".forEach { first.type(it, InputMode.CANGJIE_3) }
+        first.toggleLanguage()
+        first.type('a', InputMode.CANGJIE_3)
+        assertEquals("try日", first.display)
+        first.toggleLanguage()
+        assertEquals("try", first.display)
+        second.type('s', InputMode.CANGJIE_3)
+        first.clear()
+        assertEquals("", first.display)
+        assertEquals("s", second.display)
     }
 }

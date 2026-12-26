@@ -2,17 +2,15 @@ package com.cangjievoice.ime.emoji
 
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.databinding.EmojiPanelBinding
-import com.cangjievoice.ime.engine.CangjieRadicals
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.ime.KeyboardSkin
+import com.cangjievoice.ime.ime.PanelSearchKeys
 import com.cangjievoice.ime.prefs.KeyboardPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -43,13 +41,11 @@ internal class EmojiPicker(
     private var history = false
     private var category = EmojiCategory.SMILEYS
     private var mode = InputMode.CANGJIE_3
-    private var search: EmojiSearch? = null
+    private var search: PanelSearchKeys? = null
     private var expanded = false
     private var confirming = false
     private var toneBase: String? = null
     private var savedPosition = 0
-    private var candidates = emptyList<String>()
-    private var acceptWhenReady = false
     private var loadingResults = false
     private var gridWidth = 0
     private var results = emptyList<String>()
@@ -72,10 +68,13 @@ internal class EmojiPicker(
         ui.btnEmojiBack.tap(backToKeys)
         ui.btnEmojiBackspace.tap(deleteInEditor)
         ui.startSearch.tap {
-            search = EmojiSearch()
+            search = PanelSearchKeys(
+                ui.searchKeys, ui.candidateScroll, ui.choices, skin, mode, scope, lookup,
+                valid = { ui.root.isVisible }, feedback = feedback, changed = ::updateSearch,
+            )
             expanded = false
-            buildKeys()
-            updateSearch()
+            search?.build()
+            render()
         }
         ui.clearHistory.tap {
             savedPosition = grid.findFirstVisibleItemPosition().coerceAtLeast(0)
@@ -88,19 +87,14 @@ internal class EmojiPicker(
             selectCategory(EmojiCategory.SMILEYS)
         }
         ui.contextBack.tap { back() }
-        ui.clearQuery.tap { search?.clear(); expanded = false; updateSearch() }
-        ui.switchLanguage.tap {
-            search?.toggleLanguage()
-            expanded = false
-            buildKeys()
-            updateSearch()
-        }
+        ui.clearQuery.tap { expanded = false; search?.clear() }
+        ui.switchLanguage.tap { expanded = false; search?.toggleLanguage() }
         ui.expandResults.tap { expanded = !expanded; render() }
         ui.query.tap { if (expanded) { expanded = false; render() } }
     }
 
     private fun View.tap(action: () -> Unit) = setOnClickListener {
-        if (ui.root.isVisible) { feedback(); action() }
+        if (it.isShown && ui.root.isVisible) { feedback(); action() }
     }
 
     fun open(allowHistory: Boolean, chineseMode: InputMode) {
@@ -138,14 +132,12 @@ internal class EmojiPicker(
 
     private fun resetSearch() {
         queryJob?.cancel()
-        acceptWhenReady = false
+        queryJob = null
+        search?.close()
         loadingResults = false
         search = null
         results = emptyList()
-        candidates = emptyList()
         ui.query.text = ""
-        ui.choices.removeAllViews()
-        ui.searchKeys.removeAllViews()
     }
 
     fun back(): Boolean {
@@ -274,90 +266,14 @@ internal class EmojiPicker(
         })
     }
 
-    private fun buildKeys() {
-        val input = search ?: return
-        ui.searchKeys.removeAllViews()
-        for ((index, letters) in listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").withIndex()) {
-            val row = LinearLayout(context)
-            ui.searchKeys.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            if (index == 1) row.setPadding(dp(16), 0, dp(16), 0)
-            if (index == 2) {
-                val space = key(context.getString(if (input.chinese) R.string.emoji_select else R.string.emoji_space), true)
-                space.tap {
-                    if (input.chinese && candidates.isEmpty()) {
-                        // The first candidate may still be arriving from the local dictionary.
-                        acceptWhenReady = input.code.isNotEmpty() && loadingResults
-                    } else {
-                        input.accept(candidates.firstOrNull())
-                        updateSearch()
-                    }
-                }
-                row.addView(space, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.5f))
-            }
-            for (letter in letters) {
-                val label = if (input.chinese) CangjieRadicals.radicalFor(letter) else letter
-                val key = key(label.toString(), false)
-                key.tap { input.type(letter, mode); updateSearch() }
-                row.addView(key, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            }
-            if (index == 2) {
-                val delete = ImageButton(context).apply {
-                    setImageResource(R.drawable.ic_backspace)
-                    setColorFilter(context.getColor(R.color.text_primary))
-                    contentDescription = context.getString(R.string.emoji_delete)
-                    skin.applyKey(this, R.drawable.bg_key_action)
-                    setPadding(dp(12), dp(12), dp(12), dp(12))
-                    tap { input.delete(); updateSearch() }
-                    setOnLongClickListener { input.clear(); updateSearch(); true }
-                }
-                row.addView(delete, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.5f))
-            }
-        }
-    }
-
-    private fun key(label: String, action: Boolean) = TextView(context).apply {
-        skin.applyKey(this, if (action) R.drawable.bg_key_action else R.drawable.bg_key_normal)
-        text = label
-        typeface = skin.typeface
-        gravity = Gravity.CENTER
-        textSize = if (action) 13f else 19f
-        setTextColor(context.getColor(R.color.text_primary))
-    }
-
-    private fun updateSearch() {
-        val input = search ?: return
+    private fun updateSearch(preview: String?) {
         val data = adapter.catalog ?: return
         queryJob?.cancel()
-        val text = input.text
-        val code = input.code
-        acceptWhenReady = false
-        loadingResults = text.isNotEmpty() || code.isNotEmpty()
-        candidates = emptyList()
+        loadingResults = preview == null || preview.isNotEmpty()
         results = emptyList()
-        ui.choices.removeAllViews()
-        ui.candidateScroll.scrollTo(0, 0)
         render()
-        if (!loadingResults) return
+        if (preview.isNullOrEmpty()) return
         queryJob = scope.launch {
-            if (code.isNotEmpty()) {
-                candidates = lookup(code, mode)
-                if (acceptWhenReady && candidates.isNotEmpty()) {
-                    input.accept(candidates.first())
-                    updateSearch()
-                    return@launch
-                }
-                for (word in candidates) {
-                    val item = TextView(context).apply {
-                        this.text = word
-                        gravity = Gravity.CENTER
-                        textSize = 19f
-                        setTextColor(context.getColor(R.color.text_primary))
-                        tap { input.accept(word); updateSearch() }
-                    }
-                    ui.choices.addView(item, dp(44), MATCH_PARENT)
-                }
-            }
-            val preview = text + candidates.firstOrNull().orEmpty()
             results = withContext(Dispatchers.Default) { data.search(preview) }
             loadingResults = false
             render()

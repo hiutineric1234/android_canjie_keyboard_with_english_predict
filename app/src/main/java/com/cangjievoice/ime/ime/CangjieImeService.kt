@@ -472,6 +472,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         toolGrid = ToolGrid(view, skin)
         utility = UtilityPanel(
             view.findViewById(R.id.utilityPanel), skin, prefs, serviceScope,
+            searchMode = ::panelSearchMode,
+            lookup = ::panelSearchCandidates,
             allowed = { toolAccess.allows(it) && !isDeviceLocked() },
             ordinary = { editorActive && editor.allowSmartInput && !isDeviceLocked() },
             feedback = ::onKeyPressFeedback, exit = ::showKeyboardTray,
@@ -2132,19 +2134,24 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         candidateGridOverlay.visibility = View.GONE
         clipboardPanel.visibility = View.GONE
         val picker = emojiPicker ?: createEmojiPicker().also { emojiPicker = it }
-        picker.open(allowTools, currentMode.takeIf { it.isChinese } ?: prefs.defaultChineseMode)
+        picker.open(allowTools, panelSearchMode())
         btnToolsMenu.setColorFilter(ContextCompat.getColor(keyboardContext, R.color.text_primary))
         if (!isToolDragging) rebuildToolbar()
     }
 
+    private fun panelSearchMode() = currentMode.takeIf { it.isChinese } ?: prefs.defaultChineseMode
+
+    private suspend fun panelSearchCandidates(code: String, mode: InputMode): List<String> {
+        if (!dbReady) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val options = QueryOptions(inlineEnglishEnabled = false, enToZhEnabled = false, limit = 40)
+            engine.query(code, mode, options).map { it.text }.distinct()
+        }
+    }
+
     private fun createEmojiPicker() = EmojiPicker(
         emojiPanel, currentSkin, prefs, serviceScope, emojiCatalog,
-        lookup = { code, mode ->
-            if (!dbReady) emptyList() else withContext(Dispatchers.IO) {
-                val options = QueryOptions(inlineEnglishEnabled = false, enToZhEnabled = false, limit = 40)
-                engine.query(code, mode, options).map { it.text }.distinct()
-            }
-        },
+        lookup = ::panelSearchCandidates,
         feedback = ::onKeyPressFeedback,
         backToKeys = ::showKeyboardTray,
         deleteInEditor = { if (toolAccess.available && !isDeviceLocked()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },

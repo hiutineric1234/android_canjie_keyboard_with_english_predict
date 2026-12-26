@@ -68,16 +68,24 @@ The conversion works locally on the text returned by Android’s speech provider
 
 Open the nine-dot menu above the keyboard. Hold and drag a tool to pin it to the toolbar or change its order. In **全部工具**, hold a tile to make it the Chinese layout’s shortcut. Hold the shortcut and choose **全部工具** to reset it. The four new tools also work without a network connection.
 
-- **匯率換算 ($)** opens with 1 USD in HKD. Tap either currency to select from USD, HKD, CNY, JPY, EUR, GBP, AUD, CAD, SGD, KRW, THB, NZD, TRY (₺), CHF, MYR and PHP. The exchange arrows reverse the pair. Type an amount on the pad. **插入** includes the currency symbol and **只插數字** inserts only the converted number. Closing the tool discards the amount. The pad does not read amounts from the editor or clipboard.
+- **匯率換算 ($)** opens with 1 USD in HKD. Tap either currency to search or change it. Tap the arrows to reverse the pair. **插入** includes the currency symbol or code and **只插數字** inserts only the converted number.
 - **常用短語** offers 16 Cantonese replies. In an ordinary text field, **我的短語** opens saved text shortcuts from **個人建議**. Email addresses are excluded. The keyboard requests screenshot protection while showing personal phrases.
 - **常用符號** has 56 symbols. Hold a symbol in an ordinary text field to pin or unpin it. Up to 12 pins appear first. You can insert several symbols without leaving the panel.
 - **日期時間** provides 10 date and time formats. Each tap uses the device’s current time and time zone, even if the panel was already open.
+
+### Currency search and calculations
+
+Tap the search box and enter a currency code, country or currency name, such as `TRY`, `India` or `lira`. Switch to 倉3, 倉5 or 速成 for Chinese names such as `港元`. Tap a result to keep your calculation and change the currency. The picker supports 30 currencies including the euro.
+
+USD, HKD, CNY, JPY, EUR, GBP, AUD, CAD, SGD, KRW, THB, NZD, TRY, CHF, MYR, PHP, CZK, DKK, HUF, PLN, RON, SEK, ISK, NOK, BRL, IDR, ILS, INR, MXN and ZAR.
+
+Use **+ − × ÷** to calculate in the source currency. For example, `100 + 25 × 2` converts 150. The converted total updates as you type. Tap **=** to show the source total and continue calculating, or start a new amount with a digit. Hold **0** to enter two zeros. Incomplete expressions and errors disable both insert buttons. The converter discards searches and amounts when closed and never reads the amount from the editor or clipboard.
 
 ### Exchange rates
 
 The [European Central Bank publishes daily reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) for information. Bank and card prices may differ. Check the date displayed above the pad. The packaged rates are dated **24 December 2026**. Cross rates use the euro as the common base and round once for the destination currency.
 
-In Standard and Online, tap **更新** from an ordinary text field to request the [public ECB daily rate file](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) over HTTPS. The request is identical for every conversion and includes no amount, chosen pair or editor contents. As with any direct connection the server receives the client IP address. There are no automatic requests. The keyboard caches a complete validated rate table and keeps the previous table if refresh fails. Offline builds use local rates without a refresh button.
+In Standard and Online, tap **更新** from an ordinary text field to request the [public ECB daily rate file](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) over HTTPS. The request is identical for every conversion and includes no search, amount, chosen pair or editor contents. As with any direct connection the server receives the client IP address. There are no automatic requests. The keyboard caches a complete validated rate table and keeps the previous table if refresh fails. When upgrading from a 16-currency version, the bundled table replaces the incomplete snapshot until you refresh. Offline builds use local rates without a refresh button.
 
 ## Features
 - **Keyboard appearance**. Under **鍵盤外觀**, choose 跟隨系統 (default), 淺色 or 深色. Under **按鍵風格**, preview Classic (經典), Jade (翡翠圓角), Sakura (櫻花描邊) or Amber (琥珀極簡). The settings screen follows the system theme.

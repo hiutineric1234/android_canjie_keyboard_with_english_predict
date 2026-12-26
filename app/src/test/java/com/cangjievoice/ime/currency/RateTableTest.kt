@@ -11,7 +11,7 @@ class RateTableTest {
     private val base = RateTable.bundled
     private val today = "2026-12-26"
 
-    // Excerpt of the ECB daily feed, including one currency outside the supported set.
+    // ECB daily feed for 24 December 2026.
     private val sample = """
         <?xml version="1.0" encoding="UTF-8"?>
         <gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
@@ -21,20 +21,33 @@ class RateTableTest {
             <Cube time='2026-12-24'>
               <Cube currency='USD' rate='1.0695'/>
               <Cube currency='JPY' rate='173.21'/>
+              <Cube currency='CZK' rate='24.493'/>
+              <Cube currency='DKK' rate='7.4748'/>
               <Cube currency='GBP' rate='0.83718'/>
+              <Cube currency='HUF' rate='365.58'/>
+              <Cube currency='PLN' rate='4.4243'/>
+              <Cube currency='RON' rate='5.3489'/>
+              <Cube currency='SEK' rate='11.2380'/>
               <Cube currency='CHF' rate='0.9249'/>
+              <Cube currency='ISK' rate='135.80'/>
+              <Cube currency='NOK' rate='10.6640'/>
               <Cube currency='TRY' rate='55.1905'/>
               <Cube currency='AUD' rate='1.6412'/>
+              <Cube currency='BRL' rate='6.0418'/>
               <Cube currency='CAD' rate='1.5362'/>
               <Cube currency='CNY' rate='7.1433'/>
               <Cube currency='HKD' rate='8.3825'/>
               <Cube currency='IDR' rate='19709.66'/>
+              <Cube currency='ILS' rate='3.5323'/>
+              <Cube currency='INR' rate='99.3505'/>
               <Cube currency='KRW' rate='1427.52'/>
+              <Cube currency='MXN' rate='21.3220'/>
               <Cube currency='MYR' rate='4.4481'/>
               <Cube currency='NZD' rate='1.9855'/>
               <Cube currency='PHP' rate='68.560'/>
               <Cube currency='SGD' rate='1.3894'/>
               <Cube currency='THB' rate='36.267'/>
+              <Cube currency='ZAR' rate='18.9841'/>
             </Cube>
           </Cube>
         </gesmes:Envelope>
@@ -44,10 +57,31 @@ class RateTableTest {
 
     @Test fun bundledRatesMatchTheDatedEcbSample() {
         assertEquals("2026-12-24", base.date)
-        assertEquals(16, RateTable.codes.size)
-        assertEquals(listOf("TRY", "CHF", "MYR", "PHP"), RateTable.codes.takeLast(4))
+        assertEquals(30, RateTable.codes.size)
+        assertEquals(RateTable.codes.toSet() - "EUR", Regex("currency='(...)'").findAll(sample)
+            .map { it.groupValues[1] }.toSet())
         assertEquals(base, parse(sample))
         assertEquals(base, parse(sample.replace("'", "\"")))
+    }
+
+    @Test fun acceptsAdditionalFeedCurrenciesButNeverDropsARequiredRate() {
+        val entry = "<Cube currency='INR' rate='99.3505'/>"
+        val unknown = "<Cube currency='XYZ' rate='12.3'/>"
+        assertEquals(base, parse(sample.replace(entry, entry + unknown)))
+        assertThrows(Exception::class.java) { parse(sample.replace(entry, unknown)) }
+    }
+
+    @Test fun oldSixteenCodeCacheFallsBackAsOneTableEvenIfItHasANewerDate() {
+        val old = base.encode().split('|').take(17).joinToString("|")
+            .replace(base.date, "2026-12-25").replace("USD=1.0695", "USD=1.1")
+        assertSame(base, RateTable.cached(old, today))
+    }
+
+    @Test fun cacheBoundAllowsTheLargestValidRatesInAllThirtyCurrencies() {
+        val largest = RateTable(base.date, RateTable.codes.associateWith {
+            if (it == "EUR") BigDecimal.ONE else BigDecimal("12345678.12345678")
+        })
+        assertEquals(largest, RateTable.cached(largest.encode(), today))
     }
 
     @Test fun euroAndCrossRatesRoundOnlyAfterDivision() {
