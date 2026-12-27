@@ -26,6 +26,10 @@ enum class KeyboardHeight(
 class KeyboardPrefs(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    var guideDismissed: Boolean
+        get() = prefs.getBoolean(KEY_GUIDE_DISMISSED, false)
+        set(value) = prefs.edit().putBoolean(KEY_GUIDE_DISMISSED, value).apply()
+
     var defaultChineseMode: InputMode
         get() {
             val mode = InputMode.fromId(prefs.getString(KEY_DEFAULT_ZH_MODE, InputMode.CANGJIE_3.id))
@@ -266,6 +270,7 @@ class KeyboardPrefs(context: Context) {
     companion object {
         private const val PREFS_NAME = "cangjie_voice_prefs"
         private const val KEY_DEFAULT_ZH_MODE = "default_zh_mode"
+        private const val KEY_GUIDE_DISMISSED = "guide_dismissed"
         private const val KEY_LAST_MODE = "last_active_mode"
         private const val KEY_HK_PREDICTIONS = "hong_kong_predictions"
         private const val KEY_CANGJIE_CORRECTION = "cangjie_correction_enabled"

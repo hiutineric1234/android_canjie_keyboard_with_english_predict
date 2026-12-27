@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toolbar_choices_title">勾選工具列項目</string>
+    <string name="toolbar_choices_count">已選 %1$d 個，最多可選 %2$d 個</string>
+    <string name="toolbar_choices_reserved">離線版已為手寫工具保留一個位置。</string>
+    <string name="toolbar_choices_full">工具列已滿，請先取消勾選一個項目。</string>
+    <string name="toolbar_choices_paste">直接貼上</string>
+    <string name="toolbar_choices_apply">套用</string>
+    <string name="toolbar_choices_cancel">取消</string>
+    <string name="toolbar_choices_saved">已更新工具列</string>
+    <string name="toolbar_choices_changed">工具列已變更，請重新開啟清單。</string>
+    <string name="toolbar_choices_simple">簡約版面會隱藏工具列。請先到「版面與按鍵」關閉「簡約版面」，再勾選工具。</string>
+</resources>

@@ -27,10 +27,23 @@
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/settingsTitle"
                 style="@style/settings_text"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_marginStart="10dp"
                 android:text="@string/app_name"
                 android:textSize="26sp"
+                app:autoSizeMaxTextSize="26sp"
+                app:autoSizeMinTextSize="18sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform"
                 app:fontFamily="@font/huninn" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/openGuide"
+                style="@style/settings_button"
+                android:layout_marginStart="6dp"
+                android:text="@string/guide_link"
+                android:contentDescription="@string/guide_replay" />
         </LinearLayout>
 
         <TextView
@@ -378,6 +391,33 @@
                     android:id="@+id/layoutHeading"
                     style="@style/settings_heading"
                     android:text="@string/settings_layout" />
+                <TextView
+                    style="@style/settings_text"
+                    android:text="@string/guide_toolbar_settings"
+                    android:textStyle="bold" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/guide_toolbar_choose_body" />
+                <LinearLayout
+                    style="@style/settings_row"
+                    android:layout_marginTop="6dp">
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/editToolbar"
+                        style="@style/settings_button"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/guide_toolbar_button"
+                        android:textSize="16sp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/toolbarLesson"
+                        style="@style/settings_button"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/guide_toolbar_show"
+                        android:textSize="16sp" />
+                </LinearLayout>
+                <View style="@style/settings_divider" />
                 <TextView
                     style="@style/settings_note"
                     android:labelFor="@id/spKeyboardHeight"

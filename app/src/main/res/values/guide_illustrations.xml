@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_keys_description">依次輸入 %1$s，選擇「你」</string>
+    <string name="guide_spacebar_label">空白鍵</string>
+    <string name="guide_toolbox_label">工具箱</string>
+    <string name="guide_toolbox_description">九宮格圖示可開啟工具箱，使用%1$s</string>
+</resources>

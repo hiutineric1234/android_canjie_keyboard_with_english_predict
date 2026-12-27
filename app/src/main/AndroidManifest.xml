@@ -34,6 +34,11 @@
         </activity>
 
         <activity
+            android:name=".ui.GuideActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+
+        <activity
             android:name=".ui.PersonalSuggestionsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

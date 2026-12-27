@@ -23,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import com.cangjievoice.ime.R
 import com.cangjievoice.ime.learning.AdaptiveLearning
@@ -55,6 +57,21 @@ class MainActivity : AppCompatActivity() {
     private var stopObservingFunctionKey: (() -> Unit)? = null
 
     private var setupExpanded = false
+
+    private val guideLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK && keyboardSetup().ready) {
+            binding.settingsScroll.scrollTo(0, 0)
+            val input = binding.etTestInput
+            input.requestFocus()
+            input.post {
+                if (input.hasFocus() && input.isAttachedToWindow) {
+                    WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+                }
+            }
+        }
+    }
+
+    private fun openGuide() = guideLauncher.launch(Intent(this, GuideActivity::class.java))
 
     private val requestMicLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -89,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         }
         setupButtons()
         setupSettings()
+        if (savedInstanceState == null && !prefs.guideDismissed) openGuide()
         testScope.launch {
             val emoji = try {
                 withContext(Dispatchers.IO) { EmojiAssets.load(assets) }
@@ -135,6 +153,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
+        binding.openGuide.setOnClickListener { openGuide() }
+        binding.editToolbar.setOnClickListener { showToolbarChoices(prefs) }
+        binding.toolbarLesson.setOnClickListener {
+            startActivity(Intent(this, GuideActivity::class.java).putExtra(GuideActivity.TOOLBAR_ONLY, true))
+        }
         binding.toggleSetup.setOnClickListener {
             setupExpanded = !setupExpanded
             refreshStatusChecklist()
@@ -456,18 +479,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatusChecklist() = with(binding) {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        val isEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
-        val defaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-        val isSelected = defaultIme.startsWith("$packageName/")
-        val ready = isEnabled && isSelected
+        val setup = keyboardSetup()
+        val ready = setup.ready
         setupSteps.isVisible = !ready || setupExpanded
         toggleSetup.isVisible = ready
         toggleSetup.setText(if (setupExpanded) R.string.settings_hide else R.string.settings_manage)
         toggleSetup.icon = if (setupExpanded) null else ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_expand)
         setupHeading.setText(if (ready) R.string.settings_ready else R.string.settings_setup)
-        tvStatusEnabled.setText(if (isEnabled) R.string.settings_enabled else R.string.settings_enable)
-        tvStatusSelected.setText(if (isSelected) R.string.settings_selected else R.string.settings_select)
+        tvStatusEnabled.setText(if (setup.enabled) R.string.settings_enabled else R.string.settings_enable)
+        tvStatusSelected.setText(if (setup.selected) R.string.settings_selected else R.string.settings_select)
         if (!offlineBuild) {
             val granted = ContextCompat.checkSelfPermission(
                 this@MainActivity, Manifest.permission.RECORD_AUDIO

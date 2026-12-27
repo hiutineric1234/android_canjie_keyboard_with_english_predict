@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="practice_only">練習區，不會更改設定</string>
+    <string name="practice_demo">看示範</string>
+    <string name="practice_retry">再試一次</string>
+    <string name="practice_toolbar">工具列</string>
+    <string name="practice_target">放到這裡</string>
+    <string name="practice_tool">匯率換算</string>
+    <string name="practice_hold">↑　按住下方工具再向上拖</string>
+    <string name="practice_short">先按住，等圖示浮起再拖動</string>
+    <string name="practice_move">↑　不要放手，往上拖</string>
+    <string name="practice_release">現在放開手指</string>
+    <string name="practice_missed">再試一次，拖到工具列才放手</string>
+    <string name="practice_success">✓　成功放到工具列</string>
+    <string name="practice_example">示範完成，換你試試</string>
+    <string name="practice_your_turn">換我試試</string>
+    <string name="practice_demo_hold">先按住「匯率換算」</string>
+    <string name="practice_demo_drag">拖到上方的工具列再放手</string>
+</resources>

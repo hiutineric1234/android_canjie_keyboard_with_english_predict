@@ -78,6 +78,7 @@ import com.cangjievoice.ime.prefs.KeyboardStyle
 import com.cangjievoice.ime.prefs.ToolbarLayoutHelper
 import com.cangjievoice.ime.prefs.FunctionKey
 import com.cangjievoice.ime.prefs.ToolbarTool
+import com.cangjievoice.ime.ui.GuideActivity
 import com.cangjievoice.ime.ui.MainActivity
 import com.cangjievoice.ime.ui.PersonalSuggestionsActivity
 import kotlin.math.hypot
@@ -470,7 +471,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         btnToolsMenu = view.findViewById(R.id.btnToolsMenu)
         topStripContainer = view.findViewById(R.id.topStripContainer)
         toolbarMiddleContainer = view.findViewById(R.id.toolbarMiddleContainer)
-        toolGrid = ToolGrid(view, skin)
+        toolGrid = ToolGrid(view, skin, ::openToolbarGuide)
         utility = UtilityPanel(
             view.findViewById(R.id.utilityPanel), skin, prefs, serviceScope,
             searchMode = ::panelSearchMode,
@@ -2533,6 +2534,16 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
+    private fun openToolbarGuide() {
+        if (isToolDragging || toolGrid.page != ToolGrid.Page.FOLDER ||
+            !toolAccess.allows(ToolbarTool.SETTINGS) || isDeviceLocked()) return
+        onKeyPressFeedback()
+        showKeyboardTray()
+        startActivity(Intent(this, GuideActivity::class.java)
+            .putExtra(GuideActivity.TOOLBAR_ONLY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun rebuildToolsFolder(page: ToolGrid.Page = ToolGrid.Page.FOLDER) {
         if (rootView == null || !::toolGrid.isInitialized || isToolDragging) return
         folderToolViews.clear()
@@ -2797,7 +2808,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         dragGhostView.visibility = View.GONE
         dragDropIndicator.visibility = View.GONE
         idleStrip.background = null
-        tvToolsHint.text = "長按拖曳到工具列或排序"
+        tvToolsHint.setText(R.string.guide_toolbar_hint)
 
         if (applyDrop && tool != null) {
             val current = prefs.toolbarLayout

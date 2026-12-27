@@ -413,7 +413,7 @@
                     android:ellipsize="end"
                     android:gravity="end"
                     android:singleLine="true"
-                    android:text="長按拖曳到工具列或排序"
+                    android:text="@string/guide_toolbar_hint"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
 

@@ -4,6 +4,14 @@ A fast, Gboard-inspired Android IME (`com.cangjievoice.ime`) combining **Cangjie
 
 Open **開始使用** to enable and select the keyboard. In **試打區**, try `onf` in Cangjie or `of` in Quick, select `你` and tap `好`.
 
+## Getting started (使用指南)
+
+On the first app launch, including after updating from an older version without a guide, follow the walkthrough or tap **略過**. If this keyboard is already active, the guide starts with typing. Tap **指南** at the top of Settings to replay it.
+
+To learn how to move tools, tap the nine squares in the top left of the keyboard and select **工具列教學**. You can also open **版面與按鍵 → 看示範與練習** in Settings. Tap **看示範** to watch. In the practice area, hold **匯率換算** until it lifts, drag it to **工具列** and release. Practice leaves the actual keyboard unchanged.
+
+To set your real toolbar without dragging, tap **勾選工具**, choose up to five tools and tap **套用**. Uncheck a tool to move it back to the toolbox. If **簡約版面** is on, turn it off to display the toolbar.
+
 ## Sharing the full-feature Online keyboard
 
 The **release** build installs as **倉頡語音鍵盤 Online** (`com.cangjievoice.ime.online`). It includes voice typing, handwriting and encrypted clipboard history. It has a separate app ID, settings and data from the local versions. It can be installed alongside them. Select the keyboard marked **Online** after installation.

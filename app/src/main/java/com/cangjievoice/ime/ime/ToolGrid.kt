@@ -53,7 +53,11 @@ data class FunctionKeyFace(
 }
 
 /** The normal folder retains drag-and-drop. The other two pages are independent of pin order. */
-internal class ToolGrid(root: View, private val skin: KeyboardSkin) {
+internal class ToolGrid(
+    root: View,
+    private val skin: KeyboardSkin,
+    private val openToolbarGuide: () -> Unit,
+) {
     enum class Page { FOLDER, ALL, ASSIGN }
     private val container = root.findViewById<LinearLayout>(R.id.toolsFolderGrid)
     private val title = root.findViewById<TextView>(R.id.tvToolsTitle)
@@ -83,13 +87,19 @@ internal class ToolGrid(root: View, private val skin: KeyboardSkin) {
             Page.ASSIGN -> "選擇功能鍵"
         }
         hint.text = when (target) {
-            Page.FOLDER -> "長按拖曳到工具列或排序"
+            Page.FOLDER -> context.getString(R.string.guide_toolbar_hint)
             Page.ALL -> "長按設為功能鍵"
             Page.ASSIGN -> "點選即可設定"
         }
         container.removeAllViews()
         configure.visibility = View.GONE
         configure.setOnClickListener(null)
+        if (folder) {
+            configure.visibility = View.VISIBLE
+            configure.setText(R.string.guide_toolbar_short)
+            skin.applyChip(configure, false)
+            configure.setOnClickListener { openToolbarGuide() }
+        }
         if (faces.isEmpty()) {
             if (folder) container.addView(label("所有工具已移至工具列\n長按工具列圖示並拖回此處可還原", 13f).apply {
                 maxLines = 2
