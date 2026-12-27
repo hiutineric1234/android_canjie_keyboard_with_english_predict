@@ -309,6 +309,9 @@ class MainActivity : AppCompatActivity() {
         binding.swHongKong.setOnCheckedChangeListener { _, checked ->
             prefs.hongKongPredictions = checked
         }
+        binding.swCangjieCorrection.setOnCheckedChangeListener { _, checked ->
+            prefs.cangjieCorrectionEnabled = checked
+        }
         binding.swSmartPunctuation.setOnCheckedChangeListener { _, checked ->
             prefs.smartPunctuation = checked
         }
@@ -379,6 +382,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncSwitchStates() {
         binding.swHongKong.isChecked = prefs.hongKongPredictions
+        binding.swCangjieCorrection.isChecked = prefs.cangjieCorrectionEnabled
         binding.swSmartPunctuation.isChecked = prefs.smartPunctuation
         binding.swAdaptive.isChecked = prefs.adaptiveSuggestions
         binding.swInlineEnglish.isChecked = prefs.inlineEnglishEnabled

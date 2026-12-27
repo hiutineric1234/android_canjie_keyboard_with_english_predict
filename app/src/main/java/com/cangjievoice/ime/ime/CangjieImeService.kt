@@ -64,6 +64,7 @@ import com.cangjievoice.ime.engine.CapitalizeMode
 import com.cangjievoice.ime.engine.ImeEngine
 import com.cangjievoice.ime.engine.InputMode
 import com.cangjievoice.ime.engine.QueryOptions
+import com.cangjievoice.ime.engine.spaceCandidate
 import com.cangjievoice.ime.engine.PREDICTION_CONTEXT
 import com.cangjievoice.ime.engine.HK_PREDICTION_CONTEXT
 import com.cangjievoice.ime.learning.AdaptiveLearning
@@ -1377,6 +1378,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     ) = if (generation == null) RankedSuggestions(rows)
         else learning.rank(rows, mode, composing, generation)
 
+    private fun allowCangjieCorrections() = editorActive && editor.allowSmartInput &&
+        !isHandwritingActive && (currentMode == InputMode.CANGJIE_3 || currentMode == InputMode.CANGJIE_5) &&
+        prefs.cangjieCorrectionEnabled && !isDeviceLocked()
+
     private fun refreshCandidates() {
         rankedSuggestions = null
         val raw = composingBuffer.toString()
@@ -1405,6 +1410,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             outputSimplified = prefs.simplifiedOutputEnabled,
             capitalizeMode = capMode,
             limit = if (mode == InputMode.QUICK) 60 else 45,
+            cangjieCorrectionEnabled = raw.length in 3..5 && allowCangjieCorrections(),
         )
 
         queryJob?.cancel()
@@ -1456,6 +1462,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
 
     private fun commitCandidate(candidate: Candidate, tapped: Boolean = true) {
         if (!editorActive || passwordField || isDeviceLocked()) return
+        if (candidate.type == CandidateType.CANGJIE_CORRECTION &&
+            (!tapped || !allowCangjieCorrections() || composingBuffer.isEmpty() ||
+                currentCandidates.none { it === candidate })) return
         if (isHandwritingActive && (!allowTools || !handwritingCanvas.hasStrokes() ||
                 currentCandidates.none { it === candidate })) return
         onKeyPressFeedback()
@@ -1743,8 +1752,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun commitFirstOrRaw() {
-        val first = currentCandidates.firstOrNull()
-        if (first != null && currentMode.isChinese) {
+        val first = currentCandidates.spaceCandidate(currentMode)
+        if (first != null) {
             commitCandidate(first, tapped = false)
         } else {
             val raw = composingBuffer.toString()

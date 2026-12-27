@@ -122,8 +122,42 @@ class ImeEngine(
             options = options,
         )
         val ranked = strategy.rank(ctx, pool)
-        if (!options.outputSimplified) return ranked
+        val ordinary = if (options.outputSimplified) simplifyCandidates(ranked) else ranked
+        if (!options.cangjieCorrectionEnabled || lowered != alpha || alpha.length !in 3..5) return ordinary
+        val table = when (mode) {
+            InputMode.CANGJIE_3 -> "cangjie3"
+            InputMode.CANGJIE_5 -> "cangjie5"
+            else -> return ordinary
+        }
+        return addCorrections(ordinary, table, alpha, options)
+    }
 
+    private fun addCorrections(
+        ordinary: List<Candidate>,
+        table: String,
+        code: String,
+        options: QueryOptions,
+    ): List<Candidate> {
+        // Preserve all exact matches and the original Space choice even for an English
+        // completion or longer Cangjie prefix. One-key alternatives are tap-only.
+        val position = if (ordinary.isEmpty()) 0 else
+            ordinary.takeWhile { it.type == CandidateType.CANGJIE_EXACT }.size.coerceAtLeast(1)
+        val room = minOf(4, options.limit - position)
+        if (room <= 0) return ordinary
+        val seen = ordinary.mapTo(HashSet()) { it.text }
+        val corrections = ArrayList<Candidate>(room)
+        for (row in CangjieCorrections.lookup(dataSource, table, code)) {
+            val text = if (options.outputSimplified) toSimplified(row.ch) else row.ch
+            if (!seen.add(text)) continue
+            corrections.add(Candidate(text, CandidateType.CANGJIE_CORRECTION,
+                hint = "≈" + CangjieRadicals.codeToRadicals(row.code)))
+            if (corrections.size == room) break
+        }
+        if (corrections.isEmpty()) return ordinary
+        return (ordinary.take(position) + corrections + ordinary.drop(position)).take(options.limit)
+    }
+
+    private fun simplifyCandidates(ranked: List<Candidate>): List<Candidate> {
         val out = ArrayList<Candidate>(ranked.size)
         val seen = HashSet<String>(ranked.size)
         for (c in ranked) {

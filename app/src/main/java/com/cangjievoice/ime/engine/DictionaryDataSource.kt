@@ -39,6 +39,7 @@ internal const val PREDICTION_SQL =
 interface DictionaryDataSource {
     fun queryContinuations(suffixes: Array<String>): List<String>
     fun queryCangjieExact(table: String, code: String, limit: Int): List<CangjieRow>
+    fun queryCangjieAlternatives(table: String, codes: Array<String>): List<CangjieRow>
     fun queryCangjiePrefix(table: String, prefix: String, limit: Int): List<CangjieRow>
     fun queryCangjieWildcard(table: String, likePattern: String, limit: Int): List<CangjieRow>
     fun queryEnglishExact(key: String, limit: Int): List<EnglishRow>

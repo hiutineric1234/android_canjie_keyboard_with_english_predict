@@ -42,6 +42,15 @@ class JdbcSqliteDataSource(dbFile: File) : DictionaryDataSource, Closeable {
         return out
     }
 
+    override fun queryCangjieAlternatives(table: String, codes: Array<String>): List<CangjieRow> = buildList {
+        conn.prepareStatement(CangjieCorrections.querySql(table, codes.size)).use { statement ->
+            codes.forEachIndexed { i, code -> statement.setString(i + 1, code) }
+            statement.executeQuery().use { rows ->
+                while (rows.next()) add(CangjieRow(rows.getString(1), rows.getString(2), rows.getInt(3)))
+            }
+        }
+    }
+
     override fun queryCangjiePrefix(table: String, prefix: String, limit: Int): List<CangjieRow> {
         val upper = CangjieRadicals.nextPrefix(prefix)
         val sql = """

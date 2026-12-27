@@ -3,6 +3,7 @@ package com.cangjievoice.ime.engine
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -26,6 +27,69 @@ class ImeEngineTest {
         @AfterClass
         fun tearDown() {
             ds.close()
+        }
+    }
+
+    private val correction = QueryOptions(cangjieCorrectionEnabled = true)
+    private val versions = listOf(InputMode.CANGJIE_3, InputMode.CANGJIE_5)
+
+    @Test fun offersYouForOnrOnlyWhenEnabledAndPreservesSpace() {
+        for (mode in versions) {
+            val normal = engine.query("onr", mode)
+            assertTrue(normal.none { it.type == CandidateType.CANGJIE_CORRECTION })
+            val enabled = engine.query("onr", mode, correction)
+            val guesses = enabled.filter { it.type == CandidateType.CANGJIE_CORRECTION }
+            assertTrue(guesses.size in 1..4)
+            assertEquals(Candidate("你", CandidateType.CANGJIE_CORRECTION, "≈人弓火"), guesses.first())
+            assertEquals(normal, enabled - guesses.toSet())
+            assertEquals(normal.first(), enabled.spaceCandidate(mode))
+            assertEquals(normal, engine.query("onr", mode))
+        }
+    }
+
+    @Test fun exactMatchesStayAheadOfCorrectionsAndInlineEnglishKeepsItsDefault() {
+        for (mode in versions) {
+            for (code in listOf("onf", "ond", "onr", "one", "onfs", "apple", "oiar", "hello")) {
+                val base = engine.query(code, mode)
+                val enabled = engine.query(code, mode, correction)
+                assertEquals(code, base.firstOrNull(), enabled.spaceCandidate(mode))
+                val exact = base.takeWhile { it.type == CandidateType.CANGJIE_EXACT }
+                assertEquals(exact, enabled.take(exact.size))
+                for (item in enabled.filter { it.type == CandidateType.CANGJIE_CORRECTION }) {
+                    assertFalse(item.appendSpace)
+                    assertEquals(1, enabled.count { it.text == item.text })
+                }
+            }
+            val precise = engine.query("ond", mode, correction)
+            assertEquals("仔", precise.first().text)
+            assertTrue(precise.any { it.text == "你" && it.type == CandidateType.CANGJIE_CORRECTION })
+        }
+    }
+
+    @Test fun correctionsRespectPanelLimitsAndNeverBecomeAnAutomaticChoice() {
+        for (mode in versions) {
+            val only = engine.query("onfx", mode, correction.copy(inlineEnglishEnabled = false))
+            assertTrue(only.isNotEmpty() && only.all { it.type == CandidateType.CANGJIE_CORRECTION })
+            assertNull(only.spaceCandidate(mode))
+            assertTrue(only.any { it.text == "氣" })
+            val simplified = engine.query("onfx", mode, correction.copy(outputSimplified = true))
+            assertTrue(simplified.any { it.text == "气" && it.hint == "≈人弓火木" })
+            for (limit in 0..3) {
+                val rows = engine.query("onf", mode, correction.copy(limit = limit))
+                assertTrue(rows.size <= limit)
+                if (limit > 0) assertEquals("你", rows.first().text)
+            }
+        }
+    }
+
+    @Test fun correctionSkipsOtherModesWildcardsAndIncompleteOrInvalidCodes() {
+        for (mode in versions) {
+            for (raw in listOf("o", "on", "o*r", "on*f", "on*r", "ON!R", "abcdef")) {
+                assertEquals(raw, engine.query(raw, mode), engine.query(raw, mode, correction))
+            }
+        }
+        for (mode in listOf(InputMode.QUICK, InputMode.ENGLISH)) {
+            assertEquals(engine.query("onr", mode), engine.query("onr", mode, correction))
         }
     }
 

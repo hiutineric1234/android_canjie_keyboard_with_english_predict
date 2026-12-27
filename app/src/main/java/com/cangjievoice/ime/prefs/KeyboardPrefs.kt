@@ -44,6 +44,10 @@ class KeyboardPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_HK_PREDICTIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_HK_PREDICTIONS, value).apply()
 
+    var cangjieCorrectionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CANGJIE_CORRECTION, false)
+        set(value) = prefs.edit().putBoolean(KEY_CANGJIE_CORRECTION, value).apply()
+
     var smartPunctuation: Boolean
         get() = prefs.getBoolean(KEY_SMART_PUNCTUATION, true)
         set(value) = prefs.edit().putBoolean(KEY_SMART_PUNCTUATION, value).apply()
@@ -54,7 +58,9 @@ class KeyboardPrefs(context: Context) {
 
     internal fun observeRanking(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == KEY_HK_PREDICTIONS || key == KEY_ADAPTIVE || key == KEY_INLINE_EN) onChange()
+            when (key) {
+                KEY_HK_PREDICTIONS, KEY_CANGJIE_CORRECTION, KEY_ADAPTIVE, KEY_INLINE_EN -> onChange()
+            }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -262,6 +268,7 @@ class KeyboardPrefs(context: Context) {
         private const val KEY_DEFAULT_ZH_MODE = "default_zh_mode"
         private const val KEY_LAST_MODE = "last_active_mode"
         private const val KEY_HK_PREDICTIONS = "hong_kong_predictions"
+        private const val KEY_CANGJIE_CORRECTION = "cangjie_correction_enabled"
         private const val KEY_SMART_PUNCTUATION = "smart_punctuation"
         private const val KEY_ADAPTIVE = "adaptive_suggestions"
         private const val KEY_INLINE_EN = "inline_english_enabled"

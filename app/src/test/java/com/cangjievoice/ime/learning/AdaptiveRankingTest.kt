@@ -23,6 +23,18 @@ class AdaptiveRankingTest {
         }
     }
 
+    @Test fun correctionsHaveNoLearningIdsAndKeepTheirOrder() {
+        val rows = listOf(
+            Candidate("儳", CandidateType.CANGJIE_PREFIX),
+            Candidate("你", CandidateType.CANGJIE_CORRECTION),
+            Candidate("可", CandidateType.CANGJIE_CORRECTION),
+        )
+        val batch = rank(rows, InputMode.CANGJIE_3, "onr")
+        assertNull(batch.idFor(rows[1]))
+        assertNull(batch.idFor(rows[2]))
+        assertEquals(rows, batch.rows)
+    }
+
     @Test fun excludesRawInputAndPersonalChoicesFromLearningAndMovement() {
         val rows = listOf(
             Candidate("answer", CandidateType.ENGLISH_WORD),

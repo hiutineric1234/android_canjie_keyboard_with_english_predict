@@ -84,6 +84,8 @@
     <string name="settings_smart_heading">智能輸入</string>
     <string name="settings_hk">廣東話與中英混合聯想</string>
     <string name="settings_hk_note">輸入「我聽日」可選「返工」或「放假」，開啟英文建議後，「幫我」可接「check」。</string>
+    <string name="settings_cangjie_correction">倉頡容錯</string>
+    <string name="settings_cangjie_correction_note">使用倉頡三代或五代輸入 3 至 5 碼時，會建議相差一碼的字。點選建議才會輸入。</string>
     <string name="settings_smart_punct">智能標點</string>
     <string name="settings_smart_punct_note">按游標前的文字選用中英文標點，例如「你好。」和「Hello.」。長按逗號或句號可自行選擇。</string>
     <string name="settings_adaptive">按選字習慣排序</string>
@@ -103,4 +105,5 @@
     <string name="currency_from">來源 %1$s</string>
     <string name="currency_to">目標 %1$s</string>
     <string name="tools_empty_phrases">尚未儲存常用語\n請到「個人建議」新增文字捷徑</string>
+    <string name="cangjie_correction_description">%1$s，倉頡容錯建議，正確字碼為%2$s，點選輸入</string>
 </resources>

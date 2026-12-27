@@ -335,6 +335,16 @@
                 <View style="@style/settings_divider" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swCangjieCorrection"
+                    style="@style/settings_switch"
+                    android:text="@string/settings_cangjie_correction" />
+                <TextView
+                    style="@style/settings_note"
+                    android:text="@string/settings_cangjie_correction_note" />
+
+                <View style="@style/settings_divider" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swSmartPunctuation"
                     style="@style/settings_switch"
                     android:text="@string/settings_smart_punct" />

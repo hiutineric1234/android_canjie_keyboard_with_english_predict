@@ -89,6 +89,13 @@ class AndroidSqliteDataSource(private val context: Context) : DictionaryDataSour
         return rows
     }
 
+    override fun queryCangjieAlternatives(table: String, codes: Array<String>): List<CangjieRow> = buildList {
+        val sql = CangjieCorrections.querySql(table, codes.size)
+        requireDb().rawQuery(sql, codes).use { rows ->
+            while (rows.moveToNext()) add(CangjieRow(rows.getString(0), rows.getString(1), rows.getInt(2)))
+        }
+    }
+
     override fun queryCangjiePrefix(table: String, prefix: String, limit: Int): List<CangjieRow> {
         val safeTable = sanitizeTable(table)
         val upper = CangjieRadicals.nextPrefix(prefix)

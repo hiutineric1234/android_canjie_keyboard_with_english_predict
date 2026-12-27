@@ -62,16 +62,21 @@ class CandidateAdapter(
         fun clear() {
             mainTv.text = ""
             hintTv.text = ""
+            itemView.contentDescription = null
             itemView.setOnClickListener(null)
         }
 
         fun bind(candidate: Candidate, isFirst: Boolean, isLast: Boolean) {
             val ctx = itemView.context
             val personal = candidate.type == CandidateType.PERSONAL
+            val correction = candidate.type == CandidateType.CANGJIE_CORRECTION
+            itemView.contentDescription = if (correction)
+                ctx.getString(R.string.cangjie_correction_description, candidate.text, candidate.hint.removePrefix("≈"))
+            else null
             mainTv.maxWidth = if (personal) (ctx.resources.displayMetrics.widthPixels * 0.64f).toInt() else Int.MAX_VALUE
             mainTv.ellipsize = if (personal) android.text.TextUtils.TruncateAt.MIDDLE else null
             mainTv.text = candidate.text
-            mainTv.setTypeface(skin.typeface, if (isFirst && !grid) Typeface.BOLD else Typeface.NORMAL)
+            mainTv.setTypeface(skin.typeface, if (isFirst && !grid && !correction) Typeface.BOLD else Typeface.NORMAL)
 
             if (candidate.hint.isNotEmpty()) {
                 hintTv.text = candidate.hint
@@ -93,6 +98,7 @@ class CandidateAdapter(
                     hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.cand_en_zh_hint))
                 }
                 CandidateType.NEXT_WORD,
+                CandidateType.CANGJIE_CORRECTION,
                 CandidateType.CANGJIE_EXACT,
                 CandidateType.CANGJIE_PREFIX -> {
                     if (grid) {
@@ -101,9 +107,9 @@ class CandidateAdapter(
                         bubble?.background = null
                     }
                     mainTv.setTextColor(
-                        if (isFirst && !grid) skin.accent else ContextCompat.getColor(ctx, R.color.text_primary)
+                        if (isFirst && !grid && !correction) skin.accent else ContextCompat.getColor(ctx, R.color.text_primary)
                     )
-                    hintTv.setTextColor(ContextCompat.getColor(ctx, R.color.text_hint))
+                    hintTv.setTextColor(if (correction) skin.suggestionText else ContextCompat.getColor(ctx, R.color.text_hint))
                 }
             }
 

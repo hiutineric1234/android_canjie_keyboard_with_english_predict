@@ -7,6 +7,7 @@ enum class CandidateType {
     ENGLISH_WORD,
     PERSONAL,
     EN_TO_ZH,
+    CANGJIE_CORRECTION,
 }
 
 enum class CapitalizeMode {
@@ -28,4 +29,9 @@ data class QueryOptions(
     val outputSimplified: Boolean = false,
     val capitalizeMode: CapitalizeMode = CapitalizeMode.NONE,
     val limit: Int = 45,
+    val cangjieCorrectionEnabled: Boolean = false,
 )
+
+/** Space and punctuation may accept a regular dictionary result, never a guessed code. */
+internal fun List<Candidate>.spaceCandidate(mode: InputMode): Candidate? =
+    firstOrNull()?.takeIf { mode.isChinese && it.type != CandidateType.CANGJIE_CORRECTION }

@@ -41,6 +41,7 @@ internal object AdaptiveRanking {
         val positions = rows.indices.filter { i ->
             val c = rows[i]
             c.type != CandidateType.PERSONAL &&
+                c.type != CandidateType.CANGJIE_CORRECTION &&
                 !(c.type == CandidateType.ENGLISH_WORD && c.text.equals(composing, ignoreCase = true)) &&
                 c.text.isNotBlank()
         }
