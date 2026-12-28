@@ -242,7 +242,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     private val allowClipboard get() = toolAccess.history(prefs.clipboardEnabled)
     private fun canUseClipboardNow() = allowClipboard && !isDeviceLocked()
     private var predictionJob: Job? = null
-    private var predictionSeed: String? = null
+    private var prediction: NextWordRequest? = null
+    private var insertionStart = -1
     private var showingPredictions = false
     private var autofillField: AutofillField? = null
     private val autofill = InlineAutofillController(this, ::refreshTopBarState) {
@@ -281,10 +282,10 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         stopObservingRanking = prefs.observeRanking {
             rankedSuggestions = null
             if (editorActive) {
-                val seed = predictionSeed
+                val pending = prediction
                 dismissPredictions()
                 if (composingBuffer.isNotEmpty()) refreshCandidates()
-                else if (seed != null) requestPredictions(seed)
+                else if (pending != null && !pending.dictionaryOnly) requestPredictions(pending.seed)
             }
         }
         stopObservingFunctionKey = prefs.observeFunctionKey {
@@ -800,7 +801,9 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     }
 
     private fun updateEditorPolicy(attribute: EditorInfo?, restarting: Boolean) {
-        val nextEditor = EditorPolicy(attribute?.inputType ?: 0, attribute?.imeOptions ?: 0, isDeviceLocked())
+        val nextEditor = EditorPolicy(
+            attribute?.inputType ?: 0, attribute?.imeOptions ?: 0, isDeviceLocked(), attribute?.packageName,
+        )
         val field = attribute?.let { AutofillField(it.packageName, it.fieldId, it.fieldName, it.inputType) }
         // Some editors restart input without a matching finish callback.
         val keepAutofill = restarting && editorActive && !nextEditor.deviceLocked &&
@@ -837,6 +840,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         currentEditorInfo = info
         personal.start(editor)
         hasSelection = info?.initialSelStart != info?.initialSelEnd
+        insertionStart = if (editor.promptDictionary && !hasSelection) info?.initialSelEnd ?: -1 else -1
         if (::keyboardBuilder.isInitialized) keyboardBuilder.dismissPopups()
         stripCandidateAdapter.submitList(emptyList())
         gridCandidateAdapter.submitList(emptyList())
@@ -898,6 +902,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         editorActive = false
         updateWindowProtection()
         currentEditorInfo = null
+        insertionStart = -1
         rankedSuggestions = null
         personal.stop()
         cancelToolDrag()
@@ -1489,6 +1494,8 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
             return
         }
         val selected = if (tapped && !isHandwritingActive && !hasSelection) rankedSuggestions else null
+        val replaceAt = insertionStart
+        val previousPick = prediction?.takeIf { it.dictionaryOnly && candidate.type == CandidateType.NEXT_WORD }
         dismissPredictions()
         val committed = currentInputConnection?.commitText(text, 1) == true
         if (committed && selected != null && selected.generation == learningGeneration()) {
@@ -1501,7 +1508,7 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         clearComposing()
         if (committed && ((currentMode.isChinese && candidate.type != CandidateType.ENGLISH_WORD) ||
                 (currentMode == InputMode.ENGLISH && candidate.appendSpace))) {
-            requestPredictions(text)
+            requestPredictions(text, replaceAt, previousPick)
         }
         if (!currentMode.isChinese) {
             updateAutoCapitalization()
@@ -1509,38 +1516,37 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         }
     }
 
-    private fun requestPredictions(seed: String) {
-        if (!editorActive || !dbReady || hasSelection || !editor.prose || isDeviceLocked()) return
+    private fun requestPredictions(seed: String, replaceAt: Int = -1, previousPick: NextWordRequest? = null) {
+        if (!editorActive || !dbReady || hasSelection || isDeviceLocked()) return
         val mode = currentMode
+        val request = NextWordRequest.afterCommit(
+            seed, mode, editor, replaceAt, previousPick,
+        ) ?: return
         val english = mode == InputMode.ENGLISH
         val hongKong = !english && prefs.hongKongPredictions && editor.allowSmartInput
-        val includeEnglish = prefs.inlineEnglishEnabled
+        val includeEnglish = !request.dictionaryOnly && prefs.inlineEnglishEnabled
         val windowSize = when {
             english -> ENGLISH_CONTEXT
             hongKong && includeEnglish -> HK_PREDICTION_CONTEXT
             else -> PREDICTION_CONTEXT
         }
-        val generation = learningGeneration()
+        val generation = if (request.dictionaryOnly) null else learningGeneration()
         val connection = currentInputConnection ?: return
         val simplified = prefs.simplifiedOutputEnabled
-        predictionSeed = seed
+        prediction = request
         predictionJob?.cancel()
         predictionJob = serviceScope.launch {
             val base = withContext(Dispatchers.IO) {
-                val context = try {
-                    connection.getTextBeforeCursor(windowSize, 0)?.toString() ?: seed
-                } catch (_: RuntimeException) {
-                    seed
-                }
+                val context = request.context(windowSize) { connection.getTextBeforeCursor(windowSize, 0) }
                 when {
-                    !context.endsWith(seed.takeLast(windowSize)) -> emptyList()
+                    context == null -> emptyList()
                     english -> engine.predictEnglish(context, limit = 12)
                     else -> engine.predictNext(context, simplified, limit = 12, hongKong = hongKong,
                         includeEnglish = includeEnglish)
                 }
             }
             val batch = rankSuggestions(base, mode, null, generation)
-            if (!editorActive || mode != currentMode || predictionSeed != seed || isDeviceLocked()) return@launch
+            if (!editorActive || mode != currentMode || prediction !== request || isDeviceLocked()) return@launch
             rankedSuggestions = batch.takeIf { it.generation != null && it.generation == learningGeneration() }
             val results = rankedSuggestions?.rows ?: base
             if (results.isEmpty()) {
@@ -1565,6 +1571,13 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         hasSelection = newSelStart != newSelEnd
+        // A conversion replaces the composing code. Its start, not the end of the Latin
+        // code, is the insertion point for the selected Chinese character.
+        insertionStart = when {
+            !editorActive || hasSelection || !editor.promptDictionary -> -1
+            composingBuffer.isNotEmpty() && candidatesStart >= 0 && newSelEnd == candidatesEnd -> candidatesStart
+            else -> newSelEnd
+        }
         // Skip intermediate lookups while dragging. The final position updates the shift key.
         if (cursorConnection != null) return
         if (isVoiceActive && voicePartialText.isNotEmpty() &&
@@ -1600,14 +1613,14 @@ class CangjieImeService : InputMethodService(), KeyboardViewBuilder.Callbacks {
         if (currentPage == KeyboardPage.NUMPAD) {
             refreshNumpadCalculator()
         }
-        val seed = predictionSeed ?: return
-        if (newSelStart != newSelEnd) dismissPredictions()
-        else if (oldSelEnd != newSelEnd) requestPredictions(seed)
+        val pending = prediction ?: return
+        if (!pending.acceptsSelection(newSelStart, newSelEnd)) dismissPredictions()
+        else if (!pending.dictionaryOnly && oldSelEnd != newSelEnd) requestPredictions(pending.seed)
     }
 
     private fun dismissPredictions() {
         personal.cancel()
-        predictionSeed = null
+        prediction = null
         predictionJob?.cancel()
         predictionJob = null
         if (!showingPredictions) return
